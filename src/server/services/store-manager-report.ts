@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { STALE_REQUEST_HOURS } from "@/lib/store-notice-requests";
 import { addTaiwanDuration, dayRange, formatTWDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { REVENUE_NET_TYPES, REVENUE_VALID_STATUS } from "@/lib/booking-constants";
+import { REVENUE_NET_TYPES, REVENUE_VALID_WHERE } from "@/lib/booking-constants";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
@@ -154,7 +154,7 @@ async function storeDayKind(storeId: string, date: string, database: typeof pris
 async function dayNetRevenue(storeId: string, date: string, database: typeof prisma) {
   const range = dayRange(date), day = parseTaiwanDateToDbDate(date);
   const [tx, cash] = await Promise.all([
-    database.transaction.aggregate({ where: { storeId, status: REVENUE_VALID_STATUS, transactionType: { in: [...REVENUE_NET_TYPES] },
+    database.transaction.aggregate({ where: { storeId, ...REVENUE_VALID_WHERE, transactionType: { in: [...REVENUE_NET_TYPES] },
       transactionDate: { gte: range.start, lte: range.end } }, _sum: { amount: true } }),
     readCashbookRevenue(database, { storeId, entryDate: { gte: day, lte: day } }),
   ]);

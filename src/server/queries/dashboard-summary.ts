@@ -35,13 +35,8 @@ import {
 import {
   ACTIVE_BOOKING_STATUSES,
   REVENUE_NET_TYPES,
-  REVENUE_VALID_STATUS,
+  REVENUE_VALID_WHERE,
 } from "@/lib/booking-constants";
-
-// TODO(PR-payment-confirm): PR-3/4 上線後，本檔今日/本月營收 aggregate
-// （transactionType ∈ REVENUE_TRANSACTION_TYPES）必須加 paymentStatus: { in: ["SUCCESS", "CONFIRMED"] }
-// 否則首頁卡片會把 PENDING 轉帳誤算進營收。
-// 本 PR-1 不加：歷史交易 backfill=SUCCESS，現行語意與上線前一致。
 
 // ============================================================
 // helpers
@@ -199,7 +194,7 @@ async function computeDashboardTodaySummary(
           where: {
             createdAt: { gte: todayStart, lte: todayEnd },
             transactionType: { in: [...REVENUE_NET_TYPES] },
-            status: REVENUE_VALID_STATUS,
+            ...REVENUE_VALID_WHERE,
             ...storeFilter,
           },
           _sum: { amount: true },
@@ -327,7 +322,7 @@ export async function getDashboardOverviewSummary(
               where: {
                 createdAt: { gte: monthStart },
                 transactionType: { in: [...REVENUE_NET_TYPES] },
-                status: REVENUE_VALID_STATUS,
+                ...REVENUE_VALID_WHERE,
                 ...storeFilter,
               },
               _sum: { amount: true },
@@ -343,7 +338,7 @@ export async function getDashboardOverviewSummary(
               where: {
                 createdAt: { gte: prevMonth.start, lt: monthStart },
                 transactionType: { in: [...REVENUE_NET_TYPES] },
-                status: REVENUE_VALID_STATUS,
+                ...REVENUE_VALID_WHERE,
                 ...storeFilter,
               },
               _sum: { amount: true },

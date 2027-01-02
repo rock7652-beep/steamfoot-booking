@@ -11,7 +11,7 @@ import { requireStaffSession, requireSession } from "@/lib/session";
 import { AppError } from "@/lib/errors";
 import { monthRange as sharedMonthRange, dayRange,parseTaiwanDateToDbDate,toLocalDateStr } from "@/lib/date-utils";
 import { getManagerReadFilter, getVisibilityMode, getStoreFilter } from "@/lib/manager-visibility";
-import { REVENUE_TRANSACTION_TYPES, REVENUE_VALID_STATUS } from "@/lib/booking-constants";
+import { REVENUE_TRANSACTION_TYPES, REVENUE_VALID_STATUS, REVENUE_VALID_WHERE } from "@/lib/booking-constants";
 import {
   resolveStoreViewContextFromCookie,
   storeIdForViewContext,
@@ -19,11 +19,6 @@ import {
 } from "@/lib/store-view-context-server";
 
 const REVENUE_TYPES = [...REVENUE_TRANSACTION_TYPES];
-
-// TODO(PR-payment-confirm): PR-3/4 上線「轉帳待確認」後，本檔內所有 Transaction 營收查詢
-// （groupBy/aggregate with transactionType ∈ REVENUE_TYPES）必須加 paymentStatus filter：
-//   where: { paymentStatus: { in: ["SUCCESS", "CONFIRMED"] } }
-// 本 PR-1 不加：歷史交易已 backfill=SUCCESS，現行報表語意與上線前完全一致。
 
 // 使用共用日期工具
 function monthRange(month: string) {
@@ -64,7 +59,7 @@ export async function monthlyStaffRevenueSummary(month: string, activeStoreId?: 
       where: {
         ...revenueFilter,
         transactionType: { in: REVENUE_TYPES as never },
-        status: REVENUE_VALID_STATUS,
+        ...REVENUE_VALID_WHERE,
         transactionDate: { gte: monthStart, lte: monthEnd },
       },
       _sum: { amount: true },
@@ -138,7 +133,7 @@ export async function monthlyStaffNetSummary(month: string, activeStoreId?: stri
     where: {
       ...revenueFilter,
       transactionType: { in: REVENUE_TYPES as never },
-      status: REVENUE_VALID_STATUS,
+      ...REVENUE_VALID_WHERE,
       transactionDate: { gte: monthStart, lte: monthEnd },
     },
     _sum: { amount: true },
@@ -252,7 +247,7 @@ export async function monthlyStoreSummary(
       where: {
         ...revenueFilter,
         transactionType: { in: REVENUE_TYPES as never },
-        status: REVENUE_VALID_STATUS,
+        ...REVENUE_VALID_WHERE,
         transactionDate: { gte: monthStart, lte: monthEnd },
       },
       _sum: { amount: true },
@@ -263,7 +258,7 @@ export async function monthlyStoreSummary(
       where: {
         ...revenueFilter,
         transactionType: "REFUND",
-        status: REVENUE_VALID_STATUS,
+        ...REVENUE_VALID_WHERE,
         transactionDate: { gte: monthStart, lte: monthEnd },
       },
       _sum: { amount: true },
@@ -452,7 +447,7 @@ export async function monthlyRevenueByCategory(
     where: {
       ...revenueFilter,
       transactionType: { in: REVENUE_TYPES as never },
-      status: REVENUE_VALID_STATUS,
+      ...REVENUE_VALID_WHERE,
       transactionDate: { gte: monthStart, lte: monthEnd },
     },
     _sum: { amount: true },
@@ -465,7 +460,7 @@ export async function monthlyRevenueByCategory(
     where: {
       ...revenueFilter,
       transactionType: "REFUND",
-      status: REVENUE_VALID_STATUS,
+      ...REVENUE_VALID_WHERE,
       transactionDate: { gte: monthStart, lte: monthEnd },
     },
     _sum: { amount: true },
@@ -577,7 +572,8 @@ export async function customerConsumptionDetail(customerId: string, month?: stri
 
   // 規格 v1：營收/退款金額排除 VOIDED；列表顯示仍含 VOIDED 供透明
   const totalPurchased = transactions
-    .filter((t) => (REVENUE_TYPES as string[]).includes(t.transactionType) && t.status === REVENUE_VALID_STATUS)
+    .filter((t) => (REVENUE_TYPES as string[]).includes(t.transactionType) && t.status === REVENUE_VALID_STATUS
+      && (REVENUE_VALID_WHERE.paymentStatus.in as string[]).includes(t.paymentStatus))
     .reduce((sum, t) => sum + Number(t.amount), 0);
   const totalRefunded = transactions
     .filter((t) => t.transactionType === "REFUND" && t.status === REVENUE_VALID_STATUS)

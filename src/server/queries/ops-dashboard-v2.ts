@@ -8,12 +8,8 @@ import {
   bookingDateToday,
   toLocalDateStr,
 } from "@/lib/date-utils";
-import { REVENUE_NET_TYPES, REVENUE_VALID_STATUS } from "@/lib/booking-constants";
+import { REVENUE_NET_TYPES, REVENUE_VALID_WHERE } from "@/lib/booking-constants";
 import { getStoreFilter } from "@/lib/manager-visibility";
-
-// TODO(PR-payment-confirm): PR-3/4 上線後，本檔 Transaction 營收 aggregate
-// 必須加 paymentStatus: { in: ["SUCCESS", "CONFIRMED"] }，否則 Ops v2 面板統計會含 PENDING 誤差。
-// 本 PR-1 不加：歷史 backfill=SUCCESS，現行數字與上線前一致。
 
 // ============================================================
 // 1. 異常警報系統 (Alerts)
@@ -108,7 +104,7 @@ export async function getOpsAlerts(activeStoreId?: string | null): Promise<OpsAl
         where: {
           createdAt: { gte: monthStart },
           transactionType: { in: [...REVENUE_NET_TYPES] },
-          status: REVENUE_VALID_STATUS,
+          ...REVENUE_VALID_WHERE,
           ...storeFilter,
         },
         _sum: { amount: true },
@@ -125,7 +121,7 @@ export async function getOpsAlerts(activeStoreId?: string | null): Promise<OpsAl
         where: {
           createdAt: { gte: start, lt: end },
           transactionType: { in: [...REVENUE_NET_TYPES] },
-          status: REVENUE_VALID_STATUS,
+          ...REVENUE_VALID_WHERE,
           ...storeFilter,
         },
         _sum: { amount: true },
@@ -504,7 +500,7 @@ export async function getStaffRankings(days = 30, activeStoreId?: string | null)
         where: {
           createdAt: { gte: startRange.start, lte: endRange.end },
           transactionType: { in: [...REVENUE_NET_TYPES] },
-          status: REVENUE_VALID_STATUS,
+          ...REVENUE_VALID_WHERE,
         },
         select: { amount: true },
       },
@@ -529,7 +525,7 @@ export async function getStaffRankings(days = 30, activeStoreId?: string | null)
     where: {
       createdAt: { gte: prevStartRange.start, lt: startRange.start },
       transactionType: { in: [...REVENUE_NET_TYPES] },
-      status: REVENUE_VALID_STATUS,
+      ...REVENUE_VALID_WHERE,
       ...storeFilter,
     },
     _sum: { amount: true },

@@ -4,6 +4,7 @@ import { AppError } from "@/lib/errors";
 import { getManagerReadFilter, getStoreFilter, getVisibilityMode } from "@/lib/manager-visibility";
 import { getActiveStoreForRead } from "@/lib/store";
 import { dayRange } from "@/lib/date-utils";
+import { REVENUE_VALID_WHERE } from "@/lib/booking-constants";
 import type { TransactionType, PaymentMethod } from "@prisma/client";
 
 export interface ListTransactionsOptions {
@@ -56,7 +57,7 @@ export async function listTransactions(options: ListTransactionsOptions & { acti
     ...(transactionType ? { transactionType } : {}),
     ...(revenueGroup ? {
       status: "SUCCESS" as const,
-      ...(revenueGroup === "refund" ? {} : { paymentStatus: revenueGroup === "pending" ? "PENDING" as const : "SUCCESS" as const }),
+      ...(revenueGroup === "refund" ? {} : { paymentStatus: revenueGroup === "pending" ? "PENDING" as const : REVENUE_VALID_WHERE.paymentStatus }),
       transactionType: revenueGroup === "package" ? "PACKAGE_PURCHASE" as const
         : revenueGroup === "refund" ? "REFUND" as const
         : { in: ["TRIAL_PURCHASE", "SINGLE_PURCHASE", "SUPPLEMENT", ...(revenueGroup === "pending" ? ["PACKAGE_PURCHASE"] : [])] as TransactionType[] },
@@ -113,7 +114,8 @@ export async function listTransactions(options: ListTransactionsOptions & { acti
             transactionType: {
               in: ["TRIAL_PURCHASE", "SINGLE_PURCHASE", "PACKAGE_PURCHASE", "SUPPLEMENT"],
             },
-            status: "SUCCESS",
+            // The pending view totals what is still awaited; every other view totals money received.
+            ...(revenueGroup === "pending" ? { status: "SUCCESS" as const } : REVENUE_VALID_WHERE),
           },
         ],
       },

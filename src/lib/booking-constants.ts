@@ -134,6 +134,12 @@ export const REVENUE_TRANSACTION_TYPES = [
  */
 export const REVENUE_VALID_STATUS = "SUCCESS" as const;
 
+/** 已收款：即時付款或店長已確認入帳。待確認的轉帳（PENDING）不是營收。 */
+const PAID: ("SUCCESS" | "CONFIRMED")[] = ["SUCCESS", "CONFIRMED"];
+
+/** 營收查詢共用條件：交易有效，而且款項已收到。查詢營收一律展開這個條件，不單獨使用 REVENUE_VALID_STATUS。 */
+export const REVENUE_VALID_WHERE = { status: REVENUE_VALID_STATUS, paymentStatus: { in: PAID } };
+
 /**
  * 計算「淨營收 KPI」用的交易型別清單
  *

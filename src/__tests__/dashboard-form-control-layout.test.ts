@@ -24,4 +24,11 @@ describe("dashboard form control layout", () => {
     expect(read("src/app/(dashboard)/dashboard/bookings/bookings-manager.tsx"))
       .toContain("data-booking-filter-bar");
   });
+
+  it("drops the native iOS frame on every date and time field, in pages and right sheets", () => {
+    const rule = css.match(/:is\(\[data-dashboard-content\], \[data-right-sheet\]\) input:is\(([^)]*)\) \{([^}]*)\}/);
+    for (const type of ["date", "month", "time", "datetime-local"]) expect(rule?.[1]).toContain(`[type="${type}"]`);
+    expect(rule?.[2]).toContain("-webkit-appearance: none");
+    expect(rule?.[2]).toContain("min-width: 0");
+  });
 });

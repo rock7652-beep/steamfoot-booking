@@ -1,6 +1,6 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-const m=vi.hoisted(()=>({findMany:vi.fn(),findFirst:vi.fn(),query:vi.fn(),create:vi.fn(),remove:vi.fn(),update:vi.fn(),record:vi.fn(),resolve:vi.fn(),notify:vi.fn()}));
-vi.mock('@/lib/db',()=>({prisma:{$queryRaw:m.query,digitalButlerLead:{findMany:m.findMany,findFirst:m.findFirst},digitalButlerExecutionLog:{create:m.create,delete:m.remove,update:m.update}}}));
+const m=vi.hoisted(()=>({findMany:vi.fn(),findFirst:vi.fn(),query:vi.fn(),claimed:vi.fn(),create:vi.fn(),remove:vi.fn(),update:vi.fn(),record:vi.fn(),resolve:vi.fn(),notify:vi.fn()}));
+vi.mock('@/lib/db',()=>({prisma:{$queryRaw:m.query,digitalButlerLead:{findMany:m.findMany,findFirst:m.findFirst},digitalButlerExecutionLog:{findUnique:m.claimed,create:m.create,delete:m.remove,update:m.update}}}));
 vi.mock('@/server/services/digital-manager-notices',()=>({recordDigitalManagerNotice:m.record,resolveDigitalManagerNotice:m.resolve}));
 vi.mock('@/server/services/store-manager-line-notifications',()=>({notifyStoreManagerOnLine:m.notify}));
 vi.mock('@/lib/line',()=>({getUserProfile:vi.fn()}));
@@ -35,4 +35,8 @@ it('still records unrecorded leads when the existing LINE scan fails',async()=>{
  m.findMany.mockRejectedValue(new Error('LINE scan unavailable'));m.query.mockResolvedValue([{id:'later',storeId:'b',store:{slug:'b'}}]);
  const log=vi.spyOn(console,'error').mockImplementation(()=>{});
  try{const result=await runHumanSupportFinalReminders();expect(result.failed).toBe(1);expect(m.record).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({storeId:'b',targetId:'later'}));expect(m.notify).not.toHaveBeenCalled();}finally{log.mockRestore();}
+});
+it('does not attempt a second claim once the reminder was sent',async()=>{
+ m.claimed.mockResolvedValue({id:'sent'});await runHumanSupportFinalReminders();
+ expect(m.create).not.toHaveBeenCalled();expect(m.notify).not.toHaveBeenCalled();
 });

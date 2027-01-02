@@ -2,7 +2,7 @@ import 'server-only';
 import {z} from 'zod';
 import {prisma} from '@/lib/db';
 import {dayRange,parseTaiwanDateToDbDate,parseTaipeiDateTime,toLocalDateStr} from '@/lib/date-utils';
-import {REVENUE_NET_TYPES,REVENUE_VALID_STATUS} from '@/lib/booking-constants';
+import {REVENUE_NET_TYPES,REVENUE_VALID_WHERE} from '@/lib/booking-constants';
 import {getManagerReadFilter} from '@/lib/manager-visibility';
 import {requireSteamfootStore} from '@/lib/industry-module-server';
 import {requireInventoryFinanceAccess} from '@/server/inventory-finance-access';
@@ -19,7 +19,7 @@ export async function getSteamfootRevenueReport(storeId:string,filters:ReportFil
  await requireSteamfootStore(storeId);await requireInventoryFinanceAccess(storeId,access.reader);
  return prisma.$transaction(async tx=>{
   const [transactions,cash,store]=await Promise.all([
-   tx.transaction.findMany({where:{AND:[filters.storeFilter,{storeId},getManagerReadFilter(access.reader.role,access.reader.staffId,'revenueStaffId',storeId)],status:REVENUE_VALID_STATUS,transactionType:{in:[...REVENUE_NET_TYPES]},transactionDate:{gte:dayRange(filters.startDate).start,lte:dayRange(filters.endDate).end}},include:{customer:access.customers?{select:{name:true,phone:true}}:false,revenueStaff:{select:{displayName:true,user:{select:{role:true}}}},soldByStaff:{select:{displayName:true}},paymentSplits:true}}),
+   tx.transaction.findMany({where:{AND:[filters.storeFilter,{storeId},getManagerReadFilter(access.reader.role,access.reader.staffId,'revenueStaffId',storeId)],...REVENUE_VALID_WHERE,transactionType:{in:[...REVENUE_NET_TYPES]},transactionDate:{gte:dayRange(filters.startDate).start,lte:dayRange(filters.endDate).end}},include:{customer:access.customers?{select:{name:true,phone:true}}:false,revenueStaff:{select:{displayName:true,user:{select:{role:true}}}},soldByStaff:{select:{displayName:true}},paymentSplits:true}}),
    tx.cashbookEntry.findMany({where:{AND:[filters.storeFilter,{storeId},getManagerReadFilter(access.reader.role,access.reader.staffId,'staffId',storeId),cashbookRevenueWhere],entryDate:{gte:parseTaiwanDateToDbDate(filters.startDate),lte:parseTaiwanDateToDbDate(filters.endDate)}},include:{customer:access.customers?{select:{name:true,phone:true}}:false,staff:{select:{displayName:true,user:{select:{role:true}}}},createdBy:{select:{name:true}}}}),
    tx.store.findUniqueOrThrow({where:{id:storeId},select:{name:true}}),
   ]);

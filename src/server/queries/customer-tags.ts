@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/db";
 import { requireStaffSession } from "@/lib/session";
 import { toLocalDateStr } from "@/lib/date-utils";
-import { REVENUE_TRANSACTION_TYPES, REVENUE_VALID_STATUS } from "@/lib/booking-constants";
+import { REVENUE_TRANSACTION_TYPES, REVENUE_VALID_WHERE } from "@/lib/booking-constants";
 import { getStoreFilter } from "@/lib/manager-visibility";
 
 // ============================================================
@@ -84,7 +84,7 @@ export async function getCustomerTagsAndScripts(
       transactions: {
         where: {
           transactionType: { in: [...REVENUE_TRANSACTION_TYPES] },
-          status: REVENUE_VALID_STATUS,
+          ...REVENUE_VALID_WHERE,
         },
         select: { amount: true, createdAt: true },
       },
@@ -210,7 +210,7 @@ export async function getCustomerTags(customerId: string): Promise<CustomerTag[]
       transactions: {
         where: {
           transactionType: { in: [...REVENUE_TRANSACTION_TYPES] },
-          status: REVENUE_VALID_STATUS,
+          ...REVENUE_VALID_WHERE,
         },
         select: { amount: true, createdAt: true },
       },
@@ -308,7 +308,7 @@ export async function getCustomerScript(customerId: string): Promise<string[]> {
       transactions: {
         where: {
           transactionType: { in: [...REVENUE_TRANSACTION_TYPES] },
-          status: REVENUE_VALID_STATUS,
+          ...REVENUE_VALID_WHERE,
         },
         select: { amount: true },
       },

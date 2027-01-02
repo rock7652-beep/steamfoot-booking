@@ -7,7 +7,7 @@ import {
   toLocalDateStr,
   toLocalMonthStr,
 } from "@/lib/date-utils";
-import { REVENUE_NET_TYPES, REVENUE_VALID_STATUS } from "@/lib/booking-constants";
+import { REVENUE_NET_TYPES, REVENUE_VALID_WHERE } from "@/lib/booking-constants";
 import {
   TAIWAN_REGION_ORDER,
   UNCLASSIFIED_TAIWAN_REGION,
@@ -321,7 +321,7 @@ export async function getBrandOverviewFoundation(
       by: ["storeId"],
       where: {
         transactionType: { in: REVENUE_NET_TYPES as never },
-        status: REVENUE_VALID_STATUS,
+        ...REVENUE_VALID_WHERE,
         createdAt: { gte: range.createdAtStart, lte: range.createdAtEnd },
         store: { isDemo: false },
       },
