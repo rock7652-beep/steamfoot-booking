@@ -332,6 +332,18 @@ aside[role="dialog"][style*="width: 520px"] > .flex.h-full.flex-col > .border-b.
   text-align: center;
 }
 
+/* iOS Safari keeps a native date/time control at its own width, past the edge of the form on a phone.
+   Dropping the native frame lets it follow the field's width; the system picker still opens on tap.
+   The value's min-height stops an empty field from collapsing. */
+:is([data-dashboard-content], [data-right-sheet]) input:is([type="date"], [type="month"], [type="time"], [type="datetime-local"]) {
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+:is([data-dashboard-content], [data-right-sheet]) input::-webkit-date-and-time-value {
+  min-height: 1lh;
+}
+
 /* Keep native iPad date/time controls inside the fitness form's grid tracks. */
 [data-course-entry] input[type="date"],
 [data-course-entry] input[type="time"] {
