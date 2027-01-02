@@ -243,6 +243,7 @@ const examples: Record<string, string> = {
   "PM01": "方案想延長期限或直接註銷",
   "DM01": "數位店長的門市訊息跟LINE通知差在哪",
   "CG01": "想看這段期間消耗最多的顧客",
+  "OPS-HQ01": "營運健康中心的異常怎麼查核結案",
   "AI-HQ01": "總部品牌AI服務開關跟用量在哪",
   "AI-STORE01": "門市AI數位管家找不到入口",
   "AI-STORE02": "門市AI試聊會真的發LINE嗎",

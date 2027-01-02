@@ -16,7 +16,7 @@ describe("incremental guide audit accounting", () => {
     expect(frontendPending.size).toBe(state.frontendInteractionPendingGuideIds.length);
     expect(state.backendInteractionPendingCount).toBe(pending.size);
     expect(state.totalInteractionPendingCount).toBe(pending.size + frontendPending.size);
-    expect(state.totalInteractionPendingCount).toBe(166);
+    expect(state.totalInteractionPendingCount).toBe(168);
     expect(state.maintenanceScope).toBe("backend-only");
     expect(state.frontendInteractionPendingGuideIds).toEqual([]);
     expect(state.frontendGuideRetirement.status).toBe("retired-not-verified");
@@ -32,19 +32,20 @@ describe("incremental guide audit accounting", () => {
   });
 
   it("records the current main and attributes prior acceptance without clearing new revisions", () => {
-    expect(state.lastInventoriedMainCommit).toBe("c15e4abb7072494f1e8fb5d602229b42689863cd");
-    expect(state.previousSuccessfulAuditCommit).toBe("93f557b80a8cfd41d7247c7a7a79b0ac7349560a");
+    expect(state.lastInventoriedMainCommit).toBe("d0f184574d4021fa5cc5cc51f01c414c69c550f8");
+    expect(state.previousSuccessfulAuditCommit).toBe("f162bf5e0573ba39c2950129e1c2c1e9fcd76535");
     expect(state.priorUserAcceptance.status).toBe("user-confirmed-passed");
     expect(state.authenticatedAcceptance.guideIdsCleared).toEqual([]);
     expect(state.backendCatalogFrontendRetirement.articleCount).toBe(8);
     expect(state.frontendNewGuideIds).toEqual([]);
     const history = JSON.parse(readFileSync(state.previousAuditSnapshot, "utf8"));
-    expect(history.lastInventoriedMainCommit).toBe("93f557b80a8cfd41d7247c7a7a79b0ac7349560a");
+    expect(history.lastInventoriedMainCommit).toBe("c15e4abb7072494f1e8fb5d602229b42689863cd");
     expect(history.totalInteractionPendingCount).toBe(166);
-    expect(state.interactionPendingGuideIds.filter((id: string) => !history.interactionPendingGuideIds.includes(id))).toEqual([]);
+    expect(state.interactionPendingGuideIds.filter((id: string) => !history.interactionPendingGuideIds.includes(id))).toEqual(["OPS-HQ01", "S02"]);
     expect(history.interactionPendingGuideIds.every((id: string) => state.interactionPendingGuideIds.includes(id))).toBe(true);
     const reconciliation = JSON.parse(readFileSync(state.acceptanceReconciliation.data, "utf8"));
-    expect(reconciliation.rows.map((row: { id: string }) => row.id).sort()).toEqual([...state.interactionPendingGuideIds].sort());
+    expect(state.acceptanceReconciliation.noPerGuideLoginEvidence).toBe(75);
+    expect([...reconciliation.rows, ...state.acceptanceReconciliation.additionalRows].map((row: { id: string }) => row.id).sort()).toEqual([...state.interactionPendingGuideIds].sort());
     expect(reconciliation.priorGuideAcceptancePreserved).toBe(93);
     expect(reconciliation.noPerGuideLoginEvidence).toBe(73);
   });

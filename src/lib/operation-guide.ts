@@ -1,3 +1,4 @@
+import { dailyOperationGuides20261229 } from "./operation-guide-daily-20261229";
 import { dailyOperationGuides20261212 } from "./operation-guide-daily-20261212";
 import { dailyOperationGuides20261211 } from "./operation-guide-daily-20261211";
 import {dailyOperationGuides20261203} from "./operation-guide-daily-20261203";
@@ -151,6 +152,7 @@ const catalogGuides: OperationGuide[] = [
  ...dailyOperationGuides20261211,
  ...dailyOperationGuides20261212,
  ...dailyOperationGuides20261203,
+  ...dailyOperationGuides20261229,
 ];
 
 /** Historical frontend articles remain archived; backend search never returns them. */
@@ -163,7 +165,7 @@ export const operationGuides: OperationGuide[] = catalogGuides
   .filter(g => !retiredFrontendGuideIds.some(id => id === g.id) && !g.modules.every(module => module === "spa"))
   .map(g => ({ ...g, modules: g.modules.filter(module => module !== "spa") }));
 import { courseDisplayText } from "./course-display-text";
-export const hqOperationGuideIds = ["I11", "I12", "I14", "I17", "I18", "I19", "REF02", "AI-HQ01"] as const;
+export const hqOperationGuideIds = ["I11", "I12", "I14", "I17", "I18", "I19", "REF02", "AI-HQ01", "OPS-HQ01"] as const;
 // Only dedicated articles are scoped. Shared course articles may mention both modules.
 const musicOnly = new Set([
   "C143", "C144", "C145", "C146", "C147", "C148", "C149", "C150",
@@ -182,7 +184,7 @@ export function availableGuides(access: GuideAccess) {
   if (access.module === "spa") return [];
   if (access.hqScope && !access.permissions.includes("audit.read")) return [];
   const sharingRestricted = access.module === "course" && access.sharedCardState !== undefined && access.sharedCardState !== "ENABLED";
-  return operationGuides.filter(g => (!["REF02", "AI-HQ01"].includes(g.id) || access.hqScope === true) && (!access.hqScope || hqOperationGuideIds.some(id => id === g.id)) && g.modules.includes(access.module) &&
+  return operationGuides.filter(g => (!["REF02", "AI-HQ01", "OPS-HQ01"].includes(g.id) || access.hqScope === true) && (!access.hqScope || hqOperationGuideIds.some(id => id === g.id)) && g.modules.includes(access.module) &&
     matchesCourseScope(g.id, access) &&
     (!g.permission || access.permissions.includes(g.permission)) &&
     (!g.additionalPermissions || g.additionalPermissions.every(p => access.permissions.includes(p))) &&
