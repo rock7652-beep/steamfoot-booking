@@ -32,15 +32,13 @@ function writeBudget(budget: typeof emptyBudget) {
 }
 
 /** The workflow runs files sequentially. The ledger spans Vitest's isolated file workers. */
-export const realModelTransport: typeof fetch = (input, init) => meteredTransport(input,init,false);
-export const locationTransport: typeof fetch = (input, init) => meteredTransport(input,init,true);
-async function meteredTransport(input: Parameters<typeof fetch>[0], init: RequestInit | undefined, location: boolean) {
+export const realModelTransport: typeof fetch = async (input, init) => {
   const callCap = Number(env.STORE_AI_REALMODEL_MAX_CALLS ?? 80);
   const costCap = Math.floor(Number(env.STORE_AI_REALMODEL_MAX_USD ?? "0.15") * 1_000_000);
   if (!Number.isSafeInteger(callCap) || callCap < 1 || callCap > 80 || !Number.isSafeInteger(costCap) || costCap < 1)
     throw Error("REALMODEL_BUDGET_INVALID");
   init?.signal?.throwIfAborted();
-  const reserved = reserveRealModelRequest(init?.body, MODEL, env.INTEGRATED_ONCE === "true" || env.INTEGRATED_FOCUS === "true" ? location : env.STORE_AI_CORE_EVAL === "1");
+  const reserved = reserveRealModelRequest(init?.body, MODEL);
   const budget = readBudget();
   if (budget.calls >= callCap) {
     budget.callCapBlocks++;
@@ -62,7 +60,7 @@ async function meteredTransport(input: Parameters<typeof fetch>[0], init: Reques
   try {
     response = await fetch(input, init);
     headersMs = Math.round(performance.now() - start);
-    unused = await unusedReservation(response, MODEL, reserved, init?.body);
+    unused = await unusedReservation(response, MODEL, reserved);
   } finally {
     console.info(JSON.stringify({ event: "evaluation_transport", call: budget.calls, headersMs,
       elapsedMs: Math.round(performance.now() - start), aborted: !!init?.signal?.aborted }));

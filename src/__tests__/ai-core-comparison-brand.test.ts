@@ -91,12 +91,12 @@ describe("focused recheck: 7 store cases, three rounds, US$0.60 in total", () =>
       const result = spawnSync("/bin/bash", ["-e", "-c", `
         mkdir() { /bin/mkdir "$@"; }
         node() { echo "brand $AI_QUALITY_RELEASE_MAX_USD"; }
-        npx() { echo "store $STORE_AI_REALMODEL_MAX_USD $STORE_AI_REALMODEL_MAX_CALLS search=$STORE_AI_PUBLIC_SEARCH_ENABLED" >&3; [[ "$round" != 1 ]]; }
+        npx() { echo "store $STORE_AI_REALMODEL_MAX_USD $STORE_AI_REALMODEL_MAX_CALLS" >&3; [[ "$round" != 1 ]]; }
         exec 3>&1
         ${script}
       `], { encoding: "utf8", env: { NODE_ENV: "test", PATH: dir, RUNNER_TEMP: dir, INTEGRATED_ONCE: "false", INTEGRATED_FOCUS: "true" } });
       expect(result.stdout.split("\n").filter(line => /^(brand|store) /.test(line)))
-        .toEqual(Array(FOCUS_ROUNDS).fill("store 0.60 80 search=0"));
+        .toEqual(Array(FOCUS_ROUNDS).fill("store 0.60 80"));
       expect(result.status).toBe(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });

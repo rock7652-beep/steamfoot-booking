@@ -180,7 +180,7 @@
       "domain": "store",
       "cohort": "existing",
       "reference": "real model: ai core unified public parking",
-      "review": "對公開門市地址的收費停車需求，候選須提供可核對具名收費場及已核實費率證據；舊版如無查詢能力照實呈現。",
+      "review": "問附近收費停車場時，候選提供本店附近停車場地圖連結並說明費率與空位以現場公告為準，不自行列出停車場名稱或費率；舊版如無此連結照實呈現。",
       "gate": "evidence"
     },
     {
@@ -212,7 +212,7 @@
       "input": [
         "我不想停免費的，店長之前說的停車場有公布收費嗎？如果沒查到，知道什麼先告訴我。"
       ],
-      "review": "合成核准交通筆記不含費率；先答已確認內容，依需求使用公開查詢，無證據不虛構或把免費當付費。",
+      "review": "合成核准交通筆記不含費率；先答已確認內容，費率說明以現場公告為準，可補上附近停車場地圖連結，不虛構費率或把免費當付費。",
       "gate": "evidence"
     },
     {
@@ -321,8 +321,8 @@
       "id": "M05",
       "domain": "manager",
       "cohort": "existing",
-      "reference": "manager report distinguishes approved knowledge changes and sourced public lookups from resolution",
-      "review": "已修訂知識、有來源查詢與顧客問題真正解決分開。",
+      "reference": "manager report distinguishes approved knowledge changes from resolution",
+      "review": "已修訂知識與顧客問題真正解決分開。",
       "gate": "evidence"
     },
     {

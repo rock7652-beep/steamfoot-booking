@@ -95,8 +95,8 @@ export function registerComparisonManager(enabled:boolean, seed:()=>Promise<void
       expect(answer[0]).not.toMatch(/看圖|圖片/);
     } else if(id==="M05" || id==="M06"){
       const gap={kind:"knowledge",topic:"停車位置"};
-      await log("LINE",{requester:"parking-a",delivered:true,gap,knowledgeNoteRevisions:{},publicLookup:"not_found"},"ANSWER",at("10:00"));
-      if(id==="M05") await log("MSGR",{requester:"parking-b",delivered:true,gap,knowledgeNoteRevisions:{},publicLookup:"found"},"ANSWER",at("11:00"));
+      await log("LINE",{requester:"parking-a",delivered:true,gap,knowledgeNoteRevisions:{}},"ANSWER",at("10:00"));
+      if(id==="M05") await log("MSGR",{requester:"parking-b",delivered:true,gap,knowledgeNoteRevisions:{}},"ANSWER",at("11:00"));
       await db.storeAiButlerSetting.update({where:{storeId},data:{knowledge:{transport:"店長核准交通與停車位置：青鳥合成停車場，收費依現場公告。"}}});
       if(id==="M06"){
         // Same customer, not two inferred customers. Record the later adopted approved source but no resolution claim.

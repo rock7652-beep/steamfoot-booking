@@ -13,7 +13,7 @@ import {
   type AiButlerCustomWindow, type AiButlerHoursMode, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
 import type { AiButlerSettingsSnapshot } from "@/server/services/ai-butler-settings";
-import { readKnowledgeReviewSources, saveAiButlerSection } from "./actions";
+import { saveAiButlerSection } from "./actions";
 import { AiButlerTrialChat, type TrialToday } from "./ai-butler-trial-chat";
 
 type Section = "enabled" | "profile" | "serviceHours" | "capabilities" | "knowledge" | "humanHandoff";
@@ -99,7 +99,7 @@ export function AiButlerWorkspace({ storeId, module = "steamfoot", initial, duty
           <ReminderSettingRow title="門市知識" description={<>{`沿用門市營運資料${knowledgeCount ? `・補充 ${knowledgeCount} 項` : ""}`}
             {knowledgeHints.length ? <span role="status" className="mt-1 block break-words text-amber-800">{knowledgeHints.map((hint) => <span key={hint} className="block">{hint}</span>)}</span> : null}</>} action="修改"
             pending={pending === "knowledge"} error={errors.knowledge} resetToken={saved.knowledge}>
-            <KnowledgeEditor key={storeId} storeId={storeId} savedVersion={saved.knowledge} settings={s} pending={pending === "knowledge"} onSave={(knowledge, done) => save("knowledge", { knowledge }, done)} />
+            <KnowledgeEditor savedVersion={saved.knowledge} settings={s} pending={pending === "knowledge"} onSave={(knowledge, done) => save("knowledge", { knowledge }, done)} />
           </ReminderSettingRow>
           <HandoffRow settings={s} pending={pending === "humanHandoff"} error={errors.humanHandoff} save={save} savedVersion={saved.humanHandoff} />
           <ReminderSettingRow title="官方 LINE" description={lineConnected ? "已串接門市官方 LINE・開啟且在服務時段時，AI 回覆其他功能未處理的訊息；已綁定會員可查詢與處理本人預約" : "尚未設定門市官方 LINE，AI 無法在 LINE 服務"}
@@ -298,42 +298,13 @@ function CapabilitiesEditor({ offered, settings, pending, onSave, savedVersion }
   );
 }
 
-function KnowledgeEditor({ storeId, settings, pending, onSave, savedVersion }: { storeId: string; settings: AiButlerSettings; pending: boolean; onSave: (v: AiButlerSettings["knowledge"], done: () => void) => void; savedVersion: number }) {
+function KnowledgeEditor({ settings, pending, onSave, savedVersion }: { settings: AiButlerSettings; pending: boolean; onSave: (v: AiButlerSettings["knowledge"], done: () => void) => void; savedVersion: number }) {
   const [values, setValues] = useSectionDraft<Record<string, string>>(Object.fromEntries(AI_BUTLER_KNOWLEDGE_FIELDS.map((f) => [f.key, settings.knowledge[f.key] ?? ""])), savedVersion);
-  const [reviewSources, setReviewSources] = useState<string[] | null>(null);
-  const [reviewError, setReviewError] = useState<string>();
-  const [reviewLoading, startReview] = useTransition();
-  const loadReviewSources = () => {
-    setReviewError(undefined);
-    startReview(async () => {
-      try {
-        const result = await readKnowledgeReviewSources(storeId);
-        if (result.success) setReviewSources(result.data);
-        else setReviewError(result.error);
-      } catch {
-        setReviewError("暫時無法取得待查證來源，請重試");
-      }
-    });
-  };
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-earth-600">
         AI 直接沿用門市已建立的營業時間與公休、服務項目與價格、方案、預約規則與聯絡資訊，同一份資料只維護一次；修改請到原本的設定頁。以下只補充系統沒有的資訊。
       </p>
-      <div className="min-w-0 space-y-2">
-        <button type="button" className={secondary} disabled={reviewLoading} onClick={loadReviewSources}>
-          {reviewLoading ? "載入中…" : "查看待查證公開來源"}
-        </button>
-        {reviewError ? <p role="alert" className="break-words text-red-700">{reviewError}</p> : null}
-        {reviewSources?.length ? <>
-          <p className="text-earth-600">請核對原始來源。確認後在下方填寫適用於本店的知識，儲存後供 AI 使用。</p>
-          <ul className="space-y-1">
-            {reviewSources.map((url) => <li key={url}>
-              <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 max-w-full items-center break-all underline">{url}</a>
-            </li>)}
-          </ul>
-        </> : reviewSources ? <p role="status" className="text-earth-600">近期沒有待查證的公開來源。</p> : null}
-      </div>
       {AI_BUTLER_KNOWLEDGE_FIELDS.map((f) => (
         <Field key={f.key} label={`${f.label}（選填，最多 ${AI_BUTLER_KNOWLEDGE_MAX} 字）`}>
           <textarea value={values[f.key]} rows={2} maxLength={AI_BUTLER_KNOWLEDGE_MAX} className={`${input} py-2`}

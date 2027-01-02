@@ -192,17 +192,10 @@ export async function getStoreAiTrialUsage(startDate: string, endDate: string, d
   const start = dayRange(startDate).start;
   const end = dayRange(endDate).end;
   const rows = await database.$queryRaw<{ store_id: string; store: string; channel: string; model: string | null; reasoning: string | null; turns: bigint; calls: bigint;
-    input_tokens: bigint | null; output_tokens: bigint | null; cached: bigint | null; write30m: bigint | null; write12h: bigint | null;
-    search_micros: bigint | null; search_attempts: bigint; search_input: bigint | null; search_output: bigint | null }[]>`
+    input_tokens: bigint | null; output_tokens: bigint | null; cached: bigint | null; write30m: bigint | null; write12h: bigint | null }[]>`
     SELECT s.id AS store_id, s.name AS store, l.channel, l.model, l.diagnostics->>'reasoning' AS reasoning, count(*) AS turns,
            -- Paid requests include tool follow-ups; older rows only have attempts.
            sum(COALESCE((l.diagnostics->>'requests')::int, l.attempts)) AS calls,
-           -- Search is an independent model request, not another customer turn. Unknown usage is reserved, not fabricated.
-           count(*) FILTER (WHERE jsonb_typeof(l.diagnostics->'publicSearchUsage') = 'object') AS search_attempts,
-           sum((l.diagnostics->'publicSearchUsage'->>'inputTokens')::bigint) AS search_input,
-           sum((l.diagnostics->'publicSearchUsage'->>'outputTokens')::bigint) AS search_output,
-           sum(CASE WHEN jsonb_typeof(l.diagnostics->'publicSearchMicros') = 'number' THEN
-             GREATEST(0, CEIL((l.diagnostics->>'publicSearchMicros')::numeric)) ELSE 0 END)::bigint AS search_micros,
            sum(l."inputTokens") AS input_tokens, sum(l."outputTokens") AS output_tokens,
            sum((l.diagnostics->'cache'->>'cached')::bigint) AS cached, sum((l.diagnostics->'cache'->>'write30m')::bigint) AS write30m,
            sum((l.diagnostics->'cache'->>'write12h')::bigint) AS write12h
@@ -219,14 +212,10 @@ export async function getStoreAiTrialUsage(startDate: string, endDate: string, d
       cachedTokens: 0, cacheWriteTokens: 0, estimatedMicros: 0 };
     const model = `${row.model ?? "未記錄"}${row.reasoning ? `（${row.reasoning}）` : ""}`;
     if (!item.models.includes(model)) item.models.push(model);
-    if (n(row.search_micros) > 0) {
-      const label = n(row.search_attempts) ? "gpt-5.4-mini（公開查詢）" : "gpt-5.4-mini（公開查詢預留）";
-      if (!item.models.includes(label)) item.models.push(label);
-    }
-    item.turns += n(row.turns); item.calls += n(row.calls) + n(row.search_attempts);
-    item.inputTokens += n(row.input_tokens) + n(row.search_input); item.outputTokens += n(row.output_tokens) + n(row.search_output);
+    item.turns += n(row.turns); item.calls += n(row.calls);
+    item.inputTokens += n(row.input_tokens); item.outputTokens += n(row.output_tokens);
     item.cachedTokens += n(row.cached); item.cacheWriteTokens += n(row.write30m) + n(row.write12h);
-    item.estimatedMicros += ((row.model && estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens), cacheOf(row))) || 0) + n(row.search_micros);
+    item.estimatedMicros += (row.model && estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens), cacheOf(row))) || 0;
     byStore.set(key, item);
   }
   return [...byStore.values()].sort((a, b) => b.estimatedMicros - a.estimatedMicros);
@@ -234,26 +223,24 @@ export async function getStoreAiTrialUsage(startDate: string, endDate: string, d
 
 /**
  * Each store's store AI spend today (Taiwan day, every channel) against the per-store daily cap the store AI enforces
- * (aiOperatingPolicy().storeDailyCostMicros): finished dialogue turns at list price, cache included; all durable public
- * search charges/reservations (even if the main turn is pending). The cap also reserves in-flight dialogue costs.
+ * (aiOperatingPolicy().storeDailyCostMicros): finished turns at list price, cache included. The cap itself also reserves
+ * turns still in flight at the worst case, so a store can stop a little before this number reaches the cap.
  */
 export async function getStoreAiDailyBudget(database = prisma, now = new Date()) {
   const today = dayRange(toLocalDateStr(now));
   const rows = await database.$queryRaw<{ store_id: string; store: string; model: string | null; input_tokens: bigint | null; output_tokens: bigint | null;
-    cached: bigint | null; write30m: bigint | null; write12h: bigint | null; search_micros: bigint | null }[]>`
-    SELECT s.id AS store_id, s.name AS store, l.model, sum(l."inputTokens") FILTER (WHERE l.outcome <> 'PENDING') AS input_tokens, sum(l."outputTokens") FILTER (WHERE l.outcome <> 'PENDING') AS output_tokens,
-           sum((l.diagnostics->'cache'->>'cached')::bigint) FILTER (WHERE l.outcome <> 'PENDING') AS cached, sum((l.diagnostics->'cache'->>'write30m')::bigint) FILTER (WHERE l.outcome <> 'PENDING') AS write30m,
-           sum((l.diagnostics->'cache'->>'write12h')::bigint) FILTER (WHERE l.outcome <> 'PENDING') AS write12h,
-           sum(CASE WHEN jsonb_typeof(l.diagnostics->'publicSearchMicros') = 'number' THEN
-             GREATEST(0, CEIL((l.diagnostics->>'publicSearchMicros')::numeric)) ELSE 0 END)::bigint AS search_micros
+    cached: bigint | null; write30m: bigint | null; write12h: bigint | null }[]>`
+    SELECT s.id AS store_id, s.name AS store, l.model, sum(l."inputTokens") AS input_tokens, sum(l."outputTokens") AS output_tokens,
+           sum((l.diagnostics->'cache'->>'cached')::bigint) AS cached, sum((l.diagnostics->'cache'->>'write30m')::bigint) AS write30m,
+           sum((l.diagnostics->'cache'->>'write12h')::bigint) AS write12h
     FROM "StoreAiTrialLog" l JOIN "Store" s ON s.id = l."storeId"
-    WHERE l."createdAt" >= ${today.start}::timestamptz AND l."createdAt" <= ${today.end}::timestamptz AND (l.outcome <> 'PENDING' OR l.diagnostics ? 'publicSearchMicros')
+    WHERE l."createdAt" >= ${today.start}::timestamptz AND l."createdAt" <= ${today.end}::timestamptz AND l.outcome <> 'PENDING'
     GROUP BY 1, 2, 3`;
   // Per store id, as the cap is enforced (store names are not unique).
   const spent = new Map<string, { storeId: string; store: string; micros: number }>();
   for (const row of rows) {
     const item = spent.get(row.store_id) ?? { storeId: row.store_id, store: row.store, micros: 0 };
-    item.micros += ((row.model && estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens), cacheOf(row))) || 0) + n(row.search_micros);
+    item.micros += (row.model && estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens), cacheOf(row))) || 0;
     spent.set(row.store_id, item);
   }
   const { aiOperatingPolicy } = await import("@/server/services/ai-operating-policy");

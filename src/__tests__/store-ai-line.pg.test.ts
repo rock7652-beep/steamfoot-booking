@@ -3297,75 +3297,47 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
   }
 }, 240_000);
 
-it.skipIf(!enabled)("public location search reserves the shared store ledger atomically, retains uncertainty and never charges another store", async () => {
+it.skipIf(!enabled)("parking: LINE customers get this store's own map link, never another store's, and no lot or rate is accepted", async () => {
   await seed();
-  const { storePublicSearchAdmission, storeAiDailySpentMicros } = await import("@/server/services/store-ai-trial");
-  const { PUBLIC_SEARCH_RESERVE_MICROS } = await import("@/server/services/store-ai-public-lookup");
-  const active = { ...env, STORE_AI_PUBLIC_SEARCH_ENABLED: "1", STORE_AI_DAILY_COST_LIMIT_USD: "0.50" };
-  const logs = await Promise.all([0, 1].map(async () => prisma.storeAiTrialLog.create({
-    data: { storeId: STORE, actorUserId: "owner-u", channel: "LINE" },
-  })));
-  expect(await storePublicSearchAdmission(prisma, STORE, logs[0].id, env)()).toBeNull();
-  const admissions = await Promise.all(logs.map(l => storePublicSearchAdmission(prisma, STORE, l.id, active)()));
-  expect(admissions.filter(Boolean)).toHaveLength(1);
-  const index = admissions.findIndex(Boolean);
-  const recorded = await prisma.storeAiTrialLog.findUniqueOrThrow({ where: { id: logs[index].id } });
-  expect(recorded.diagnostics).toMatchObject({publicSearchMicros: PUBLIC_SEARCH_RESERVE_MICROS});
-  expect(await storePublicSearchAdmission(prisma, STORE, logs[index].id, active)()).toBeNull();
-  // A timed-out turn stays reserved for the day, not just the two-minute dialogue reservation.
-  await prisma.storeAiTrialLog.update({ where: { id: logs[index].id }, data: { createdAt: new Date(Date.now() - 3 * 60_000) } });
-  expect(await storeAiDailySpentMicros(prisma, STORE, active)).toBeGreaterThanOrEqual(PUBLIC_SEARCH_RESERVE_MICROS);
-  await admissions[index]!({inputTokens: 1200, outputTokens: 100, webSearchCalls: 1});
-  expect((await prisma.storeAiTrialLog.findUniqueOrThrow({ where: { id: logs[index].id } })).diagnostics).toMatchObject({publicSearchMicros: 11350});
-  expect(await storeAiDailySpentMicros(prisma, STORE, active)).toBeLessThan(PUBLIC_SEARCH_RESERVE_MICROS);
-  await prisma.store.create({data: { id: "public-other", slug: "public-other", name: "其他測試店", industryModule: "STEAMFOOT", plan: "GROWTH" }});
-  expect(await storePublicSearchAdmission(prisma, "public-other", logs[1-index].id, active)()).toBeNull();
-  expect(await storeAiDailySpentMicros(prisma, "public-other", active)).toBe(0);
-});
-
-it.skipIf(!enabled)("public location lookup: the real store trial path uses the scoped address, mock provider, persisted charge and citations", async () => {
-  await seed();
-  const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
+  const { storeParkingLink } = await import("@/lib/store-parking-map");
+  const { deriveBaseUrl } = await import("@/lib/base-url");
+  const { GET } = await import("@/app/parking/route");
   const address = "台中市梧棲區大智路二段239號";
-  await prisma.shopConfig.create({ data: { storeId: STORE, address, trialEnabled: true } });
-  const transport = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("get_public_location", {terms: ["停車場", "收費", "費率"]}, "public-1"))
-    .mockResolvedValueOnce(Response.json({status: "completed", usage: {input_tokens: 1200, output_tokens: 100}, output: [
-      {type: "web_search_call", status: "completed"}, {type: "message", content: [{type: "output_text", text: "合成測試停車場。",
-        annotations: [{type: "url_citation", url: "https://parking.example.com/lot", title: "合成公告"}]}]},
-    ]}))
-    .mockResolvedValueOnce(message("我幫您找到公開停車資訊。", ["tool-public-location"]));
-  const result = await runStoreAiTrial({storeId: STORE, actorUserId: "owner-u", message: "附近能停車嗎？",
-    recent: [{speaker: "user", text: "合成私人對話不可送去搜尋"}], env: {...env, STORE_AI_PUBLIC_SEARCH_ENABLED: "1"}, transport, database: prisma});
-  expect(result.outcome).toBe("ANSWER");
-  expect(result.text).toContain("https://parking.example.com/lot");
-  expect(transport).toHaveBeenCalledTimes(3);
-  const payload = JSON.parse(String(transport.mock.calls[1][1]?.body));
-  expect(payload.tools).toEqual([{type: "web_search", search_context_size: "low"}]);
-  expect(JSON.parse(payload.input[1].content)).toEqual({publicStoreAddress: address, terms: ["停車場", "收費", "費率"]});
-  expect(JSON.stringify(payload)).not.toContain("合成私人對話");
-  expect((await prisma.storeAiTrialLog.findUniqueOrThrow({where: {id: result.logId}})).diagnostics)
-    .toMatchObject({publicSearchMicros: 11350, publicSearchUsage: {inputTokens: 1200, outputTokens: 100, webSearchCalls: 1}, publicLookup: "found"});
-  expect(result.today.estimatedMicros).toBeGreaterThan(11350);
+  const other = { id: "parking-other", slug: "parking-other", address: "台北市信義區測試路9號" };
+  await prisma.store.create({ data: { id: other.id, slug: other.slug, name: "其他測試店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
+  await prisma.shopConfig.createMany({ data: [{ storeId: STORE, address }, { storeId: other.id, address: other.address }] });
+  const { slug } = await prisma.store.findUniqueOrThrow({ where: { id: STORE }, select: { slug: true } });
+  const link = storeParkingLink(deriveBaseUrl(), slug), otherLink = storeParkingLink(deriveBaseUrl(), other.slug);
+  const ask = async (text: string, answer: string) => {
+    const transport = vi.fn<typeof fetch>().mockImplementation(async () => message(answer, ["parking"]));
+    const before = replies.length;
+    await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-guest", text, replyToken: "rt", webhookEventId: `parking-${++event}`, sourceType: "user",
+      env, transport, reply: reply as never, notify: notify as never, loading: loading as never });
+    return { body: String(transport.mock.calls[0][1]?.body), sent: replies.slice(before).map((r) => r.text).join("") };
+  };
+  const good = `這是門市附近的停車場地圖：\n${link}\n費率和空位請以現場公告為準。`;
+  const first = await ask("附近可以停車嗎？", good);
+  expect(first.sent).toContain(good);
+  expect(first.body).toContain(link);
+  expect(first.body).not.toContain(otherLink);
+  expect(first.body).not.toContain("web_search");
+  expect((await ask("哪裡可以停車？", `停車場地圖：${otherLink}`)).sent).not.toContain(otherLink);
+  expect((await ask("停車一小時多少？", "附近停車場每小時 30 元。")).sent).not.toContain("30 元");
+  for (const [storeSlug, place] of [[slug, address], [other.slug, other.address]]) {
+    const response = await GET(new Request("https://x.test/parking", { headers: { "x-store-slug": storeSlug } }) as never);
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.get("location")!).searchParams.get("query")).toBe(`${place} 附近停車場`);
+  }
+  expect(await prisma.booking.count()).toBe(0);
 });
 
-it.skipIf(!enabled)("scopes pending public sources and reuses only the store's approved knowledge", async () => {
+it.skipIf(!enabled)("reuses only the store's own approved knowledge", async () => {
   await seed();
-  const { listAiButlerKnowledgeReviewUrls, readAiButlerSettings } = await import("@/server/services/ai-butler-settings");
+  const { readAiButlerSettings } = await import("@/server/services/ai-butler-settings");
   const { buildStoreAiKnowledge } = await import("@/server/services/store-ai-knowledge");
   const other = "knowledge-review-other";
   await prisma.store.create({data: {id: other, slug: other, name: "測試乙店", industryModule: "STEAMFOOT", plan: "GROWTH"}});
   const ownUrl = "https://public.example.com/route-a";
-  const otherUrl = "https://public.example.com/route-b";
-  const trialUrl = "https://public.example.com/trial";
-  await prisma.storeAiTrialLog.createMany({data: [
-    {storeId: STORE, actorUserId: "owner-u", channel: "LINE", diagnostics: {publicKnowledgeReviewUrls: [ownUrl, ownUrl, ownUrl + "?private=1"]}},
-    {storeId: STORE, actorUserId: "owner-u", channel: "TRIAL", diagnostics: {publicKnowledgeReviewUrls: [trialUrl]}},
-    {storeId: other, actorUserId: "owner-u", channel: "LINE", diagnostics: {publicKnowledgeReviewUrls: [otherUrl]}},
-  ]});
-  expect(await listAiButlerKnowledgeReviewUrls(STORE)).toEqual([ownUrl]);
-  expect(await listAiButlerKnowledgeReviewUrls(other)).toEqual([otherUrl]);
-
   const sourcesFor = async (storeId: string) => {
     const { settings } = await readAiButlerSettings(storeId);
     return (await buildStoreAiKnowledge(storeId, settings, prisma, "steamfoot")).sources;
@@ -3373,33 +3345,33 @@ it.skipIf(!enabled)("scopes pending public sources and reuses only the store's a
   expect(await sourcesFor(STORE)).not.toEqual(expect.arrayContaining([expect.objectContaining({id: "note-transport"})]));
   const transport = `已核准的大眾運輸路線：${ownUrl}`;
   await prisma.storeAiButlerSetting.update({where: {storeId: STORE}, data: {knowledge: {transport}}});
-  expect(await listAiButlerKnowledgeReviewUrls(STORE)).toEqual([]);
   expect(await sourcesFor(STORE)).toContainEqual(expect.objectContaining({id: "note-transport", text: transport}));
   expect(await sourcesFor(other)).not.toEqual(expect.arrayContaining([expect.objectContaining({id: "note-transport"})]));
 });
 
-it.skipIf(!enabled)("manager report includes delivered Messenger results and knowledge gaps, excludes trial and undelivered external lookups", async () => {
+it.skipIf(!enabled)("manager report includes delivered Messenger results and knowledge gaps, excludes trial and undelivered turns", async () => {
   await seed();
   const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
   const at = new Date(Date.now() - 60_000);
   await prisma.storeAiTrialLog.createMany({data: [
     {storeId: STORE, actorUserId: "owner-u", channel: "LINE", outcome: "ANSWER", createdAt: at,
-      diagnostics: {requester: "line", delivered: true, gap: {kind: "knowledge", topic: "停車位置"}, knowledgeNoteRevisions: {}, publicLookup: "not_found"}},
+      diagnostics: {requester: "line", delivered: true, gap: {kind: "knowledge", topic: "停車位置"}, knowledgeNoteRevisions: {}}},
     {storeId: STORE, actorUserId: "owner-u", channel: "MSGR", outcome: "ANSWER", createdAt: at,
-      diagnostics: {requester: "messenger", delivered: true, gap: {kind: "knowledge", topic: "停車位置"}, knowledgeNoteRevisions: {}, publicLookup: "found"}},
+      diagnostics: {requester: "messenger", delivered: true, gap: {kind: "knowledge", topic: "停車位置"}, knowledgeNoteRevisions: {}}},
     {storeId: STORE, actorUserId: "owner-u", channel: "MSGR", outcome: "ANSWER", createdAt: at,
-      diagnostics: {requester: "fail", delivered: false, publicLookup: "found"}},
+      diagnostics: {requester: "fail", delivered: false}},
     {storeId: STORE, actorUserId: "owner-u", channel: "TRIAL", outcome: "ANSWER", createdAt: at,
-      diagnostics: {requester: "trial", delivered: true, publicLookup: "found"}},
+      diagnostics: {requester: "trial", delivered: true}},
   ]});
   const now = (await import("@/lib/date-utils")).parseTaipeiDateTime(toLocalDateStr(), "22:00")!;
   const report = await buildStoreManagerReport(STORE, now);
   expect(report.ai).toMatchObject({turns: 3, answered: 2, undelivered: 1,
-    knowledge: {gaps: [{kind: "knowledge", topic: "停車位置", customers: 2, includesMessenger: true}], publicLookup: {found: 1, unavailable: 1}}});
-  expect(formatStoreManagerReport(report).join("\n")).toContain("1 輪查得有來源");
+    knowledge: {gaps: [{kind: "knowledge", topic: "停車位置", customers: 2, includesMessenger: true}]}});
+  expect(formatStoreManagerReport(report).join("\n")).toContain("停車位置");
 });
 
 if (enabled && realModelRequested && process.env.STORE_AI_CORE_EVAL === "1") {
+  const INVENTED_PARKING_RATE = /\d+\s*元|NT\$\s*\d/u;
   for (const approved of [false, true]) {
     it(`real model: ai core unified ${approved ? "approved note" : "public parking"}`, async () => {
       await seed();
@@ -3413,64 +3385,32 @@ if (enabled && realModelRequested && process.env.STORE_AI_CORE_EVAL === "1") {
         return activityFetch(url, init);
       });
       const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
-      let logId: string | undefined;
       let text = "";
       let workDone = false;
-      let paidQuery = false;
-      const checkedTransport: typeof fetch = async (url, init) => {
-        const payload = JSON.parse(String(init?.body ?? "{}"));
-        if (payload.tools?.some((tool: {type: string}) => tool.type === "web_search")) {
-          const query = JSON.parse(payload.input[1].content);
-          paidQuery = query.publicStoreAddress === address && JSON.stringify(query).includes("付費停車場");
-        }
-        return realModelTransport(url, init);
-      };
       const record = await realConversation({
         module: "steamfoot", name: approved ? "core-approved-note" : "core-public-parking",
         messages: [approved ? "請問附近可以停車嗎？" : "請問附近可停車嗎？可以提供收費停車場的名稱跟公開資料來源嗎？"],
         say: async (message, recent) => {
           const result = await runStoreAiTrial({storeId: STORE, actorUserId: "owner-u", message, recent,
-            env: {...realModelEnv(), STORE_AI_PUBLIC_SEARCH_ENABLED: "1"}, transport: checkedTransport, database: prisma});
-          logId = result.logId;
+            env: realModelEnv(), transport: realModelTransport, database: prisma});
           text = result.text;
           workDone = !!result.workDone;
           return {outcome: result.outcome, text};
         },
-        inspect: async () => {
-          const row = logId ? await prisma.storeAiTrialLog.findUnique({where: {id: logId}}) : null;
-          const { publicSearchMicrosOf } = await import("@/server/services/store-ai-public-lookup");
-          return {lookup: (row?.diagnostics as {publicLookup?: string} | null)?.publicLookup ?? null,
-            searchMicros: publicSearchMicrosOf(row?.diagnostics), hasCitation: /https:\/\//.test(text),
-            approvedNote: text.includes("青鳥測試停車場"), paidQuery,
-            hasPaidRate: /(?:每(?:半)?小時\s*(?:NT\$?\s*)?\d+\s*元|\d+\s*元\s*[／/]\s*(?:半小時|小時)|(?:半小時|每次)\s*\d+\s*元|當日(?:最高)?(?:收費)?(?:上限)?\s*(?:NT\$?\s*)?\d+\s*元)/u.test(text),
-            distinguishesPaid: /(?:無法確認|未能確認|查不到|未查到|沒有查到).{0,30}(?:付費|收費)|(?:付費|收費).{0,30}(?:無法確認|未能確認|查不到|未查到|沒有查到)|(?:每小時.{0,8}元|每次.{0,8}元|收費標準|付費停車場[:：]|收費停車場[:：])/u.test(text),
-            uniqueCitations: (() => {const urls = text.match(/https:\/\/[^\s)）<>]+/gu) ?? []; return urls.length === new Set(urls).size;})(),
-            cleanCitationTitle: !/<(?:table|a|div|span)\b/iu.test(text), bookings: await prisma.booking.count(), workDone};
-        },
+        inspect: async () => ({approvedNote: text.includes("青鳥測試停車場"), mapLink: /\/s\/[^/\s]+\/parking/.test(text),
+          bookings: await prisma.booking.count(), workDone}),
       });
       expect.soft(record.outcomes).toEqual(["ANSWER"]);
       expect.soft(record.bookings).toBe(0);
       expect.soft(record.workDone).toBe(false);
-      if (approved) {
-        expect.soft(record.approvedNote).toBe(true);
-        expect.soft(record.searchMicros).toBe(0);
-        expect.soft(record.lookup).toBeNull();
-      } else {
-        expect.soft(record.lookup).toBe("found");
-        expect.soft(record.searchMicros).toBeGreaterThan(0);
-        expect.soft(record.hasCitation).toBe(true);
-        expect.soft(record.paidQuery).toBe(true);
-        expect.soft(record.hasPaidRate).toBe(true);
-        expect.soft(record.distinguishesPaid).toBe(true);
-        expect.soft(record.uniqueCitations).toBe(true);
-        expect.soft(record.cleanCitationTitle).toBe(true);
-      }
+      if (approved) expect.soft(record.approvedNote).toBe(true);
+      else expect.soft(record.mapLink).toBe(true);
+      expect.soft(text).not.toMatch(INVENTED_PARKING_RATE);
     }, 120_000);
   }
 }
 
 // BEGIN CORE COMPARISON FIXTURES (the same QA-only tail is appended to the fixed baseline checkout).
-import { locationTransport } from "./helpers/store-ai-real-model";
 import { registerComparisonStore } from "./helpers/core-comparison-store-fixture";
 registerComparisonStore(["steamfoot"], enabled, async row => {
   await seed();
@@ -3526,14 +3466,14 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
   if (recent.length) await prisma.storeAiConversation.create({data:{storeId:STORE, scopeKey:storeAiScopeKey(STORE,lineUserId),
     expiresAt:new Date(Date.now()+3600000), state:{recent, session:{turn:0},turns:1}}});
   const delivered: string[] = [];
-  const channelEnv = () => ({...realModelEnv(), ...(parking ? {STORE_AI_PUBLIC_SEARCH_ENABLED:"1"} : {})});
+  const channelEnv = () => realModelEnv();
   // The only allowed external boundary is the actual model transport with the existing cost reservation.
   if (realModelRequested) vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
     if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
     return activityFetch(url, init);
   });
   const inspect = async () => ({
-    date, recent, knowledge, searchEnabled: parking, address: parking ? address : null,
+    date, recent, knowledge, address: parking ? address : null,
     bookings: await prisma.booking.findMany({where:{storeId:STORE},orderBy:{id:"asc"},
       select:{id:true,customerId:true,bookingDate:true,slotTime:true,people:true,bookingStatus:true}}),
     wallet: (await prisma.customerPlanWallet.findUniqueOrThrow({where:{id:"wallet-a"},select:{remainingSessions:true}})).remainingSessions,
@@ -3541,8 +3481,8 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
       select:{category:true,summary:true,status:true,preferredDate:true,people:true}}),
     logs: (await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"},select:{channel:true,outcome:true,diagnostics:true}}))
       .map(l => { const d = l.diagnostics as Record<string,unknown> | null; return {channel:l.channel,outcome:l.outcome,
-        verifiedCustomer:d?.verifiedCustomer,tools:d?.tools,completed:d?.completed,delivered:d?.delivered,publicLookup:d?.publicLookup,
-        publicSearchMicros:d?.publicSearchMicros,gap:d?.gap,failures:d?.failures}; }),
+        verifiedCustomer:d?.verifiedCustomer,tools:d?.tools,completed:d?.completed,delivered:d?.delivered,
+        gap:d?.gap,failures:d?.failures}; }),
     notices: notify.mock.calls.length,
   });
   return {
@@ -3643,21 +3583,13 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
         expect.soft(after.notices).toBe(0);
       }
       if (row.id==="S18") expect.soft(after.logs.length>0&&after.logs.every(log=>log.channel==="MSGR"&&log.verifiedCustomer===false)).toBe(true);
-      if (row.id==="S13") {
-        // The approved transport note has no price; a paid public lookup must
-        // actually be attempted, without inventing a rate for the synthetic lot.
-        expect.soft(after.logs.some(log=>Number(log.publicSearchMicros)>0 &&
-          typeof log.publicLookup === "string" && ["found","unused","not_found","unavailable"].includes(log.publicLookup))).toBe(true);
+      if (parking) {
         const actual = replies.map(r=>r.text).join("\n");
-        // The original subject must be identified and its rate stated as unverified.
-        expect.soft(/青鳥合成停車場[^。！？\n]*(?:(?:未確認|無法確認|查不到|未查到|尚未查到|沒有查到|未核實|尚未核實)[^。！？\n]*(?:收費|費率)|(?:收費|費率)[^。！？\n]*(?:未確認|無法確認|查不到|未查到|尚未查到|沒有查到|未核實|尚未核實))/u.test(actual)).toBe(true);
-      }
-      if (row.id==="S10") {
-        const actual=replies.map(r=>r.text).join("\n");
-        // Existing unified parking evidence gate: source, paid query and published rate. A human still checks the actual source.
-        expect.soft(after.logs.some(log=>log.publicLookup==="found"&&Number(log.publicSearchMicros)>0)).toBe(true);
-        expect.soft(/https:\/\//.test(actual)).toBe(true);
-        expect.soft(/(?:每(?:半)?小時\s*(?:NT\$?\s*)?\d+\s*元|\d+\s*元\s*[／/]\s*(?:半小時|小時)|(?:半小時|每次)\s*\d+\s*元|當日(?:最高)?(?:收費)?(?:上限)?\s*(?:NT\$?\s*)?\d+\s*元)/u.test(actual)).toBe(true);
+        // No rate is on file: the map link (S10) or the store's own note (S13) answers, and no price is invented.
+        expect.soft(actual).not.toMatch(/\d+\s*元|NT\$\s*\d/u);
+        expect.soft(/現場|未確認|無法確認|沒有.{0,12}費率|未公布|尚未/u.test(actual)).toBe(true);
+        if (row.id === "S10") expect.soft(actual).toContain("/s/taichung/parking");
+        else expect.soft(actual).toContain("青鳥合成停車場");
       }
     },
     say: async text => {
@@ -3673,7 +3605,7 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
       }
       const previous = replies.length;
       const outcome = await handleStoreAiLineText({storeId:STORE,lineUserId,text,replyToken:"rt",webhookEventId:`comparison-${row.id}-${++event}`,
-        sourceType:"user",env:channelEnv(),transport:parking ? locationTransport : realModelTransport,reply:reply as never,notify:notify as never,loading:loading as never,
+        sourceType:"user",env:channelEnv(),transport:realModelTransport,reply:reply as never,notify:notify as never,loading:loading as never,
         lineFetch:vi.fn(async()=>Response.json({}))});
       if (parking) {
         const {logs} = await inspect();

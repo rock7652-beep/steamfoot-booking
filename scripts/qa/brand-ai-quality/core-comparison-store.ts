@@ -41,7 +41,7 @@ export function comparisonStoreCases(manifest: {cases: ManifestCase[]}, corpus: 
   });
 }
 
-/** The approved focused recheck (2027-01-02): wording of lookups and moves, the emergency rule and public parking. Store only. */
+/** The approved focused recheck (2027-01-02): wording of lookups and moves, the emergency rule and parking. Store only. */
 export const FOCUS_ROUNDS = 3;
 export const FOCUS_STORE_IDS = ["S01", "S07", "S10", "S13", "S19", "S06W", "S07M"];
 const extra = (id: string, verified: boolean, messages: string[]): StoreComparisonCase => {
