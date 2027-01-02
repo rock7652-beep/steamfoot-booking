@@ -758,7 +758,13 @@ it.skipIf(!enabled)("a move asked for in other words is previewed, then done onc
   await turn(session, first, `請把我的預約移到 ${DAY} 16:00`);
   expect(toolResult(first)).toMatchObject({executed:false,needsCustomerConfirmation:true});
   expect(await prisma.booking.findUniqueOrThrow({where:{id:"other-words"}})).toMatchObject({slotTime:"14:00"});
-  const second = toolTurn("reschedule_booking", input, "已為您改期。");
+  for (const request of ["MOVE","AGREE"]) {
+    const stale = toolTurn("reschedule_booking", {...input,request}, "想改到 17:00 嗎？");
+    await turn(session, stale, `改到 ${DAY} 17:00`);
+    expect(toolResult(stale)).toMatchObject({executed:false});
+    expect(await prisma.booking.findUniqueOrThrow({where:{id:"other-words"}})).toMatchObject({slotTime:"14:00"});
+  }
+  const second = toolTurn("reschedule_booking", {...input,request:"AGREE"}, "已為您改期。");
   await turn(session, second, "沒錯，就麻煩你了");
   expect(toolResult(second)).toMatchObject({executed:true});
   expect(await prisma.booking.findUniqueOrThrow({where:{id:"other-words"}})).toMatchObject({slotTime:"16:00"});
@@ -769,15 +775,15 @@ it.skipIf(!enabled)("within 12 hours, other words are asked about once: agreeing
     const original = await seedWithinCutoff(authorized);
     const target = taipeiSlot(7);
     const session = { turn: 0 };
-    const say = async (message: string) => {
-      const t = multiTurn([["reschedule_booking", { bookingId: "bk-now", ...target, request: "MOVE", confirm: true }]], "好的。");
+    const say = async (message: string, request = "MOVE") => {
+      const t = multiTurn([["reschedule_booking", { bookingId: "bk-now", ...target, request, confirm: true }]], "好的。");
       await turnN(session, t, message);
       return allOutputs(t)[0] as Record<string, unknown>;
     };
     expect(await say(`請移到 ${target.time}`)).toMatchObject({ executed: false, needsCustomerConfirmation: true });
     expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ slotTime: original.time });
     expect(notices).toHaveLength(0);
-    expect(await say("沒錯，就麻煩你了")).toMatchObject(authorized ? { executed: true } : { executed: false, managerNotified: true });
+    expect(await say("沒錯，就麻煩你了", "AGREE")).toMatchObject(authorized ? { executed: true } : { executed: false, managerNotified: true });
     expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ slotTime: authorized ? target.time : original.time });
   }
 });
@@ -785,11 +791,11 @@ it.skipIf(!enabled)("within 12 hours, other words are asked about once: agreeing
 it.skipIf(!enabled)("moving some of the group within 12 hours is also asked about once", async () => {
   await seedWithinCutoff(false);
   const target = taipeiSlot(7), session = { turn: 0 };
-  const say = async (message: string) => {
-    const t = multiTurn([["move_some_people", { bookingId: "bk-now", people: 1, ...target, request: "MOVE", confirm: true }]], "好的。");
+  const say = async (message: string, request = "MOVE") => {
+    const t = multiTurn([["move_some_people", { bookingId: "bk-now", people: 1, ...target, request, confirm: true }]], "好的。");
     await turnN(session, t, message);
     return allOutputs(t)[0] as Record<string, unknown>;
   };
   expect(await say(`其中一位移到 ${target.time}`)).toMatchObject({ executed: false, needsCustomerConfirmation: true, wouldNotifyManager: true });
-  expect(await say("對，麻煩了")).toMatchObject({ executed: false, managerNotified: true });
+  expect(await say("對，麻煩了", "AGREE")).toMatchObject({ executed: false, managerNotified: true });
 });

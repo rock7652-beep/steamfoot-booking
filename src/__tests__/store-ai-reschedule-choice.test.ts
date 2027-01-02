@@ -115,10 +115,22 @@ describe("the model reads the wording; the server checks the facts", () => {
 
   it("accepts the same exact preview confirmed in any wording, never another slot", async () => {
     const session = (): StoreAiSession => ({ turn: 3, pendingBooking: { bookingId: "booking", date: "2027-01-03", time: "16:00", people: 2, kind: "RESCHEDULE", turn: 2, at: Date.now() } });
-    expect((await say("沒問題，就這樣安排", {}, session())).sent).toMatchObject({ confirm: true });
-    expect((await say("沒問題，就這樣安排", { time: "17:00" }, session())).sent).toMatchObject({ confirm: false });
+    for (const message of ["沒問題，就這樣安排", "沒錯，就麻煩你了", "對，改到 1/3 下午4點"])
+      expect((await say(message, { request: "AGREE" }, session())).sent).toMatchObject({ confirm: true });
+    expect((await say("沒問題，就這樣安排", { request: "AGREE", time: "17:00" }, session())).sent).toMatchObject({ confirm: false });
     expect((await say("先不要改", {}, session())).sent).toBeUndefined();
   });
+
+  // The model repeats the previewed 1/3 16:00 although the customer now wants something else.
+  it.each(["改到 2027-01-03 17:00", "那 17:00 好了", "改到下午五點", "改到 1/4 16:00", "1/4 比較好", "4號好了", "1月4日下午四點", "移到後天"])(
+    "never writes the earlier preview when the customer corrects it: %s", async message => {
+      const session = (): StoreAiSession => ({ turn: 3, pendingBooking: { bookingId: "booking", date: "2027-01-03", time: "16:00", people: 2, kind: "RESCHEDULE", turn: 2, at: Date.now() } });
+      expect((await say(message, {}, session())).sent?.confirm).not.toBe(true);
+      if (message !== "移到後天") expect((await say(message, { request: "AGREE" }, session())).sent?.confirm).not.toBe(true);
+    });
+
+  it("asks first when the written date is not the one being moved to", async () =>
+    expect((await say("改到 1/4 16:00")).sent).toMatchObject({ confirm: false }));
 
   it("after a full slot, previews the customer's own alternative and still refuses a vague reply or a list", async () => {
     const session = (): StoreAiSession => ({ turn: 3, pendingRescheduleChoice: { bookingId: "booking", at: Date.now() } });

@@ -10,8 +10,8 @@ export const BOOKING_CHANGE_KIND_PARAMETER = { type: "string", enum: [...REQUEST
 export const isRequestedBookingChange = (kind: unknown) => REQUESTED_BOOKING_CHANGES.includes(kind as string);
 /** What the customer means this turn, stated by the model in the move itself; the server checks it against the facts.
  *  Kept short: a member's fullest turn is close to the request ceiling. */
-export const MOVE_REQUEST = { type: "string", enum: ["MOVE", "ASK", "HOLD"] };
-export const MOVE_REQUEST_PARAMETER = { ...MOVE_REQUEST, description: "MOVE 要改、ASK 只問、HOLD 先不改" };
+export const MOVE_REQUEST = { type: "string", enum: ["MOVE", "AGREE", "ASK", "HOLD"] };
+export const MOVE_REQUEST_PARAMETER = { ...MOVE_REQUEST, description: "AGREE 同意上則確認、MOVE 改、ASK 問、HOLD 不改" };
 
 const GUARDED_TOOLS = new Set([...RESCHEDULE_TOOLS, "request_booking_change", "relay_customer_request", "request_human_support"]);
 const SLOT_ERRORS = new Set(["SLOT_NOT_AVAILABLE", "slot_full", "slot_closed"]);
@@ -31,6 +31,20 @@ function namedTimes(message: string) {
 }
 /** One time only; an unqualified 「4點」 reads as 04:00 or 16:00 and still counts as one. */
 const singleTime = (times: Set<string>) => new Set([...times].map(t => `${Number(t.slice(0, 2)) % 12}:${t.slice(3)}`)).size === 1;
+/** Every number the customer wrote for the destination belongs to this date and time; any other one is asked about first. */
+function numbersMatch(message: string, args: Record<string, unknown>) {
+  const choice = Math.max(0, ...CHOICE_WORDS.map(word => message.lastIndexOf(word)));
+  const [year, month, day] = String(args.date).split("-").map(Number);
+  const [hour, minute] = String(args.time).split(":").map(Number);
+  let sameDate = true;
+  // Dates are compared as dates, so the 4 of 「1/4」 never passes as four o'clock.
+  const rest = message.slice(choice).normalize("NFKC")
+    .replace(/(?:(\d{4})\s*[-/年]\s*)?(\d{1,2})\s*[-/月]\s*(\d{1,2})\s*[號日]?|(\d{1,2})\s*[號日]/g, (_, y, m, d, only) => {
+      sameDate &&= (!y || Number(y) === year) && (only ? Number(only) === day : Number(m) === month && Number(d) === day);
+      return " ";
+    });
+  return sameDate && (rest.match(/\d+/g) ?? []).every(n => [hour, hour % 12 || 12, minute].includes(Number(n)));
+}
 const declined = (text: string) => !explicitChange(text, false);
 
 function explicitChange(text: string, confirm: boolean) {
@@ -79,20 +93,25 @@ export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: Stor
         || (Array.isArray(args.operations) && args.operations.some((op) => op?.intent === "RESCHEDULE")));
     const preview = session.pendingBooking;
     // The model reads the wording; a refusal to move still stands whatever it declares.
-    const wantsMove = reschedule && args.request === "MOVE" && !declined(message);
+    const wantsMove = reschedule && (args.request === "MOVE" || args.request === "AGREE") && !declined(message);
+    const times = reschedule ? namedTimes(message) : new Set<string>();
+    const namedTime = typeof args.time === "string" && times.has(args.time);
+    const changeWord = CHOICE_WORDS.some(word => message.includes(word));
     const unqualified = explicitChange(message, true);
+    // Agreeing is not asking for a move: a customer who now wants another slot never confirms the earlier preview, even
+    // when the model repeats its old arguments.
+    const agreed = wantsMove && unqualified && args.request === "AGREE" && numbersMatch(message, args)
+      && (namedTime || (times.size === 0 && !changeWord));
     const selectedPreview = preview && (!pending || preview.at >= pending.at) && preview.turn < session.turn
       && Date.now() - preview.at <= STORE_AI_CONFIRM_TTL_MS
       && preview.bookingId === args.bookingId && preview.date === args.date && preview.time === args.time
       && (tool.name === "reschedule_booking" ? preview.kind === "RESCHEDULE" : preview.kind === "PEOPLE")
-      && (assent || (wantsMove && unqualified));
+      && (assent || agreed);
     // A status check or a held change must not even create a new pending confirmation.
     if (reschedule && !sameBooking && !selectedPreview && (typeof args.time !== "string" || !wantsMove)) {
       return { text: JSON.stringify({ executed: false, bookingChanged: false, error: "REVIEW_REQUIRED",
         reason: "顧客這次沒有要求改到這個時間，改期未送出，也沒有交給門市；原預約維持不變。" }) };
     }
-    const times = reschedule ? namedTimes(message) : new Set<string>();
-    const namedTime = typeof args.time === "string" && times.has(args.time);
     // After a refused slot, the customer's own single alternative in any wording is a choice; 「好」 or a list is not.
     const namedAlternative = wantsMove && unqualified && namedTime && singleTime(times);
     // The manager notice is not a way around the same refusal: a whole-booking move the customer declined is not relayed.
@@ -111,7 +130,7 @@ export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: Stor
     // Every other wording is understood by the model but previewed and confirmed first: a misread status question
     // (「請確認 16:00 那筆改期的進度」) or the model's own confirm=true never moves a booking.
     const previewOnly = reschedule && args.confirm === true && !selectedPreview
-      && !(sameBooking ? customerSelectedSlot(message, args) : namedTime && unqualified && CHOICE_WORDS.some(word => message.includes(word)));
+      && !(sameBooking ? customerSelectedSlot(message, args) : namedTime && unqualified && changeWord && numbersMatch(message, args));
     const result = await tool.run(previewOnly ? { ...args, confirm: false } : raw);
     if (reschedule && typeof args.bookingId === "string") {
       try {
