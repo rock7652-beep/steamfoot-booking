@@ -9,11 +9,11 @@ import assert from 'node:assert/strict';
 /** Actual browser components -> loopback HTTP -> caller's real database
  * services. Authentication adapter is explicitly synthetic and store-fixed. */
 export async function verifyItemDatabaseUi(handle,profile,width,height){
- const {chromium}=createRequire(import.meta.url)(process.env.QA_PLAYWRIGHT_MODULE||'/opt/codex/cua_node/lib/node_modules/playwright');
+ const {chromium}=createRequire(import.meta.url)(process.env.QA_PLAYWRIGHT_MODULE||'playwright');
  const root=process.cwd(),prefix='\0item-core-db:',names=new Set();
  const out=path.join(root,'artifacts/item-core-compat');mkdirSync(out,{recursive:true});
  for(const file of readdirSync(path.join(root,'src/server/actions'))){if(!file.endsWith('.ts'))continue;for(const match of readFileSync(path.join(root,'src/server/actions',file),'utf8').matchAll(/export\s+(?:async\s+)?(?:function|const)\s+(\w+)/g))names.add(match[1]);}
- const server=await createServer({root,configFile:false,define:{'process.env':'{}'},cacheDir:'/tmp/item-core-database-vite',optimizeDeps:{include:['react','react-dom','react-dom/client','sonner','zod']},plugins:[react(),{
+ const server=await createServer({root,configFile:false,define:{'process.env':'{}'},cacheDir:path.join(out,'vite-cache'),optimizeDeps:{include:['react','react-dom','react-dom/client','sonner','zod']},plugins:[react(),{
   name:'isolated-item-core-db',configureServer(server){server.middlewares.use(async(req,res,next)=>{
    if(req.url?.startsWith('/dashboard/courses/purchase-options?')){
     try{const url=new URL(req.url,'http://127.0.0.1');const result=await handle('loadCourseStudentPurchase',[url.searchParams.get('bookingId')]);res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));}
@@ -33,8 +33,9 @@ export async function verifyItemDatabaseUi(handle,profile,width,height){
  }],resolve:{alias:[{find:'next/navigation',replacement:prefix+'navigation'},{find:'next/link',replacement:prefix+'link'},{find:'next/dynamic',replacement:prefix+'dynamic'},{find:/^@\/server\/actions\/.*$/,replacement:prefix+'actions'},{find:'@',replacement:path.join(root,'src')}]},css:{postcss:{plugins:[tailwind()]}},server:{host:'127.0.0.1',port:0}});
  let browser;
  try{
-  await server.listen();browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-gpu']});
+  await server.listen();browser=await chromium.launch({executablePath:process.env.QA_CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-gpu']});
   const page=await browser.newPage({viewport:{width,height}}),errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(25000);
+  await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dashboard/courses?profile=${profile}`);const original=page.url();
   if(profile==='beauty'){
    const pending=page.getByRole('button',{name:'驗收顧客：已預約',exact:true});await pending.click();
