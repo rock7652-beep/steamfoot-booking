@@ -23,6 +23,7 @@ vi.mock("@/lib/db", () => ({
     digitalButlerConversation: { findFirst: mocks.conversationFindFirst },
     digitalButlerLead: { upsert: mocks.leadUpsert },
     digitalButlerExecutionLog: {
+      findUnique: vi.fn(),
       create: mocks.executionLogCreate,
       delete: vi.fn(),
       update: vi.fn(),

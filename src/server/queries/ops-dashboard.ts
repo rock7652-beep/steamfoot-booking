@@ -11,13 +11,9 @@ import {
 import {
   REVENUE_TRANSACTION_TYPES,
   REVENUE_NET_TYPES,
-  REVENUE_VALID_STATUS,
+  REVENUE_VALID_WHERE,
 } from "@/lib/booking-constants";
 import { getStoreFilter } from "@/lib/manager-visibility";
-
-// TODO(PR-payment-confirm): PR-3/4 上線後，本檔 Transaction 營收 aggregate
-// 必須加 paymentStatus: { in: ["SUCCESS", "CONFIRMED"] }，否則 Ops 面板會顯示 PENDING 誤差。
-// 本 PR-1 不加：歷史 backfill=SUCCESS，現行數字與上線前一致。
 
 // ============================================================
 // 1. 今日營運總覽
@@ -51,7 +47,7 @@ export async function getTodaySummary(activeStoreId?: string | null): Promise<To
         createdAt: { gte: today.start, lte: today.end },
         // v2: 包含 REFUND（負數）→ sum 即為淨營收
         transactionType: { in: [...REVENUE_NET_TYPES] },
-        status: REVENUE_VALID_STATUS,
+        ...REVENUE_VALID_WHERE,
         ...storeFilter,
       },
       _sum: { amount: true },
@@ -135,7 +131,7 @@ export async function getDailyTrend(days: number, activeStoreId?: string | null)
         where: {
           createdAt: { gte: startRange.start, lte: endRange.end },
           transactionType: { in: [...REVENUE_NET_TYPES] },
-          status: REVENUE_VALID_STATUS,
+          ...REVENUE_VALID_WHERE,
           ...storeFilter,
         },
         select: { createdAt: true, amount: true },
@@ -273,7 +269,7 @@ export async function getOperationsFunnel(days: number, activeStoreId?: string |
       where: {
         createdAt: { gte: startRange.start, lte: endRange.end },
         transactionType: { in: [...REVENUE_TRANSACTION_TYPES] },
-        status: REVENUE_VALID_STATUS,
+        ...REVENUE_VALID_WHERE,
         ...storeFilter,
       },
     }),
@@ -349,7 +345,7 @@ export async function getTopCustomers(limit = 10, activeStoreId?: string | null)
         where: {
           // v2: 含 REFUND，per-customer revenue sum 取淨值
           transactionType: { in: [...REVENUE_NET_TYPES] },
-          status: REVENUE_VALID_STATUS,
+          ...REVENUE_VALID_WHERE,
         },
         select: { amount: true },
       },
@@ -523,7 +519,7 @@ export async function getStaffPerformance(days = 30, activeStoreId?: string | nu
           createdAt: { gte: startRange.start, lte: endRange.end },
           // v2: 含 REFUND，per-staff KPI sum 取淨值
           transactionType: { in: [...REVENUE_NET_TYPES] },
-          status: REVENUE_VALID_STATUS,
+          ...REVENUE_VALID_WHERE,
         },
         select: { amount: true },
       },

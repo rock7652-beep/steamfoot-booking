@@ -9,7 +9,7 @@ import {requireSteamfootStore} from '@/lib/industry-module-server';
 import {getManagerReadFilter} from '@/lib/manager-visibility';
 import {resolveStoreViewContextFromCookie,storeIdForViewContext,userForViewContext} from '@/lib/store-view-context-server';
 import {requireInventoryFinanceAccess} from '@/server/inventory-finance-access';
-import {REVENUE_NET_TYPES,REVENUE_VALID_STATUS} from '@/lib/booking-constants';
+import {REVENUE_NET_TYPES,REVENUE_VALID_WHERE} from '@/lib/booking-constants';
 import {AppError} from '@/lib/errors';
 
 /** Same event dates, valid transactions and cashbook income as the ledger summary. */
@@ -24,7 +24,7 @@ export async function readSteamfootIncome(storeId:string,from:string,to:string){
  const range={gte:dayRange(dates.from).start,lte:dayRange(dates.to).end};
  return prisma.$transaction(async tx=>{
   const [transactions,cash]=await Promise.all([
-   tx.transaction.groupBy({by:['transactionType'],where:{...getManagerReadFilter(reader.role,reader.staffId,'revenueStaffId',storeId),transactionType:{in:[...REVENUE_NET_TYPES]},status:REVENUE_VALID_STATUS,createdAt:range},_sum:{amount:true}}),
+   tx.transaction.groupBy({by:['transactionType'],where:{...getManagerReadFilter(reader.role,reader.staffId,'revenueStaffId',storeId),transactionType:{in:[...REVENUE_NET_TYPES]},...REVENUE_VALID_WHERE,createdAt:range},_sum:{amount:true}}),
    readCashbookRevenue(tx,{...getManagerReadFilter(reader.role,reader.staffId,'staffId',storeId),entryDate:{gte:parseTaiwanDateToDbDate(dates.from),lte:parseTaiwanDateToDbDate(dates.to)}}),
   ]);
   const amounts=new Map(transactions.map(t=>[t.transactionType,Number(t._sum.amount??0)]));

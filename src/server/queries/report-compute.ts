@@ -4,7 +4,7 @@
  */
 import { prisma } from "@/lib/db";
 import { monthRange as sharedMonthRange } from "@/lib/date-utils";
-import { REVENUE_TRANSACTION_TYPES, REVENUE_VALID_STATUS } from "@/lib/booking-constants";
+import { REVENUE_TRANSACTION_TYPES, REVENUE_VALID_WHERE } from "@/lib/booking-constants";
 
 const REVENUE_TYPES = [...REVENUE_TRANSACTION_TYPES];
 
@@ -39,7 +39,7 @@ export async function computeStoreSummary(month: string, storeId: string) {
       by: ["revenueStaffId"],
       where: {
         transactionType: { in: REVENUE_TYPES as never },
-        status: REVENUE_VALID_STATUS,
+        ...REVENUE_VALID_WHERE,
         transactionDate: { gte: monthStart, lte: monthEnd },
         ...storeFilter,
       },
@@ -49,7 +49,7 @@ export async function computeStoreSummary(month: string, storeId: string) {
     prisma.transaction.aggregate({
       where: {
         transactionType: "REFUND",
-        status: REVENUE_VALID_STATUS,
+        ...REVENUE_VALID_WHERE,
         transactionDate: { gte: monthStart, lte: monthEnd },
         ...storeFilter,
       },
@@ -176,7 +176,7 @@ export async function computeRevenueByCategory(month: string, storeId: string) {
     by: ["revenueStaffId", "transactionType"],
     where: {
       transactionType: { in: REVENUE_TYPES as never },
-      status: REVENUE_VALID_STATUS,
+      ...REVENUE_VALID_WHERE,
       transactionDate: { gte: monthStart, lte: monthEnd },
       ...storeFilter,
     },
@@ -188,7 +188,7 @@ export async function computeRevenueByCategory(month: string, storeId: string) {
     by: ["revenueStaffId"],
     where: {
       transactionType: "REFUND",
-      status: REVENUE_VALID_STATUS,
+      ...REVENUE_VALID_WHERE,
       transactionDate: { gte: monthStart, lte: monthEnd },
       ...storeFilter,
     },

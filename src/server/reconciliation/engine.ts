@@ -13,7 +13,7 @@ import {checkBeautyAccounts} from "./beauty-checks";
 import { checkCourseAccounts } from "./course-checks";
 import { prisma } from "@/lib/db";
 import { toLocalDateStr, toLocalMonthStr, todayRange, monthRange, parseTaiwanDateToDbDate } from "@/lib/date-utils";
-import { REVENUE_VALID_STATUS } from "@/lib/booking-constants";
+import { REVENUE_VALID_WHERE } from "@/lib/booking-constants";
 
 const REVENUE_TYPES = [
   "TRIAL_PURCHASE",
@@ -30,11 +30,7 @@ const REVENUE_NET_TYPES = [...REVENUE_TYPES, "REFUND"];
 
 // v1 取消交易：對帳必須與 dashboard / report / CSV 三 source 用同一個 filter，
 // 否則會把 VOIDED 算進對帳基準導致 false-positive mismatch
-const REVENUE_STATUS_FILTER = { status: REVENUE_VALID_STATUS } as const;
-
-// TODO(PR-payment-confirm): PR-3/4 上線後，本引擎 3 個對帳 source（dashboard aggregate / 報表 groupBy / CSV groupBy）
-// 必須同步加 paymentStatus: { in: ["SUCCESS", "CONFIRMED"] } 排除 PENDING，否則對帳會出現誤判。
-// 本 PR-1 不加：歷史交易 backfill=SUCCESS，三 source 當前仍完全一致。
+const REVENUE_STATUS_FILTER = REVENUE_VALID_WHERE;
 
 // ============================================================
 // Types

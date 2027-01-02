@@ -4,13 +4,9 @@
  * 店營收 / 教練營收的 summary + details 查詢，供 API route 使用。
  */
 
-// TODO(PR-payment-confirm): PR-3/4 上線「轉帳待確認」後，本檔內所有 Transaction 營收查詢
-// （groupBy/aggregate/findMany 帶 status: { not: "CANCELLED" }）必須加 paymentStatus filter：
-//   where: { paymentStatus: { in: ["SUCCESS", "CONFIRMED"] } }
-// 本 PR-1 不加：歷史交易 backfill=SUCCESS，現行報表語意與上線前完全一致。
-
 import { prisma } from "@/lib/db";
 import { Prisma, PaymentMethod } from "@prisma/client";
+import { REVENUE_VALID_WHERE } from "@/lib/booking-constants";
 import { paymentMethodReportAmount } from "@/lib/payment-splits";
 
 // ============================================================
@@ -93,6 +89,7 @@ export interface TransactionDetail {
 function buildWhereClause(filters: ReportFilters): Prisma.TransactionWhereInput {
   const where: Prisma.TransactionWhereInput = {
     ...filters.storeFilter,
+    paymentStatus: REVENUE_VALID_WHERE.paymentStatus, // 待確認的轉帳還不是營收
     transactionDate: {
       gte: new Date(`${filters.startDate}T00:00:00+08:00`),
       lt: new Date(`${filters.endDate}T00:00:00+08:00`),

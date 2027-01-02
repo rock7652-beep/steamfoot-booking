@@ -12,11 +12,7 @@ import { getManagerReadFilter, getStoreFilter } from "@/lib/manager-visibility";
 import { resolveActiveStoreId } from "@/lib/store";
 import { resolveStoreViewContextFromCookie } from "@/lib/store-view-context-server";
 import { checkReportLimit } from "@/lib/usage-gate";
-import { REVENUE_VALID_STATUS } from "@/lib/booking-constants";
-
-// TODO(PR-payment-confirm): PR-3/4 上線後，CSV 匯出的 Transaction groupBy 必須加
-// paymentStatus: { in: ["SUCCESS", "CONFIRMED"] }，避免匯出含 PENDING 誤差。
-// 本 PR-1 不加：歷史 backfill=SUCCESS，匯出數字與上線前一致。
+import { REVENUE_VALID_WHERE } from "@/lib/booking-constants";
 
 function toCsv(rows: string[][]): string {
   return rows
@@ -104,7 +100,7 @@ export async function GET(req: NextRequest) {
         ...revenueFilter,
         ...storeFilter,
         transactionType: { in: TYPES_INCL_REFUND as never },
-        status: REVENUE_VALID_STATUS,
+        ...REVENUE_VALID_WHERE,
         createdAt: { gte: monthStart, lte: monthEnd },
       },
       _sum: { amount: true },

@@ -48,6 +48,8 @@ async function getOptionalLineProfile(input: DigitalButlerInboundTextMessage): P
 }
 
 async function claimNotification(storeId: string, eventKey: string, eventType: string): Promise<string | null> {
+  // The reminder job sees a waiting customer every 5 minutes; look first so a sent notice is not a database error each time.
+  if (await prisma.digitalButlerExecutionLog.findUnique({ where: { storeId_eventKey: { storeId, eventKey } }, select: { id: true } })) return null;
   try {
     const claim = await prisma.digitalButlerExecutionLog.create({
       data: { storeId, eventKey, eventType, outcome: "CLAIMED" },

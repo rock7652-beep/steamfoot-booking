@@ -16,7 +16,7 @@ const sameTask="以原紀錄本身完成為準。其他訊息或對話成功不�
 const human="須由總部查核後結案。系統沒有可自動證明恢復的資料。";
 
 export const playbooks={
-  SLOW_OPERATION:{level:"L2",certainty:"unknown",symptom:"既有作業計時記錄到至少一次 10 秒以上的伺服器耗時。每 15 分鐘、同一作業只計一筆。",
+  SLOW_OPERATION:{level:"L2",certainty:"unknown",symptom:"既有作業計時記錄到至少一次過慢的伺服器作業：操作 3 秒以上，背景作業 10 秒以上。每 15 分鐘、同一作業只計一筆。",
     cause:"僅能確認耗時超過門檻；請求放大、資料庫或外部服務需由原計時日誌與查詢明細佐證。",
     repair:"核對同一作業的計時階段、請求數及最近部署，修正已證實的瓶頸。系統不重新送出原操作。",
     proof:"同一情境重測並核對請求數、完整資料可用時間；由總部確認結案。"},
