@@ -14,6 +14,7 @@ import { readStoreAiModule } from './store-ai-module';
 import { pendingQuestionSources } from "./store-ai-line-guidance";
 import { aiOperatingPolicy } from './ai-operating-policy';
 import { runStoreAiTrial, StoreAiTrialError, type TrialTurn } from './store-ai-trial';
+import { trialSlotRecord } from './store-ai-turn-context';
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, lockStoreAiConversation, openHumanSupportFromStoreAi } from './human-support-handoff';
 
 type State = { recent: TrialTurn[]; lastCustomerAt?: number };
@@ -148,7 +149,7 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
         if (!delivered.success) return 'REPLY_FAILED';
         if (privateMessage) return 'REPLIED';
         const next: State = { recent: [...state.recent, { speaker: 'user' as const, text },
-          ...(waited ? [] : [{ speaker: 'assistant' as const, text: result.text }])].slice(-6) };
+          ...(waited ? [] : [{ speaker: 'assistant' as const, text: result.text, ...trialSlotRecord('lookups' in result ? result.lookups : undefined) }])].slice(-6) };
         const expiresAt = new Date(Date.now() + TTL);
         // Context-save failure cannot turn a successful provider reply into a retry.
         if (row) await database.storeAiConversation.updateMany({ where: { scopeKey: key, revision: row.revision },

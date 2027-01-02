@@ -84,6 +84,11 @@ describe('Messenger adapter uses the shared AI without LINE identities', () => {
     const turn = await prepareStoreAiMessengerTurn(input()); expect(await turn!.answer()).toBe('REPLIED');
     expect(m.handoff).toHaveBeenCalledWith(expect.objectContaining({ provider: 'MESSENGER', channelAccountId: '123', senderId: '456' }));
   });
+  it.each([[['get_available_slots'], { checkedSlots: true }], [['get_my_bookings'], {}]])('records only a real slot read for the next turn: %j', async (lookups, record) => {
+    m.run.mockResolvedValue({ text: 'answer', outcome: 'ANSWER', logId: 'log', lookups });
+    const turn = await prepareStoreAiMessengerTurn(input()); expect(await turn!.answer()).toBe('REPLIED');
+    expect(m.db.storeAiConversation.create.mock.calls[0][0].data.state.recent.at(-1)).toEqual({ speaker: 'assistant', text: 'answer', ...record });
+  });
   it('does not claim a failed handoff was successful', async () => {
     m.handoff.mockResolvedValue('FAILED'); m.run.mockImplementation(async args => {
       expect(JSON.parse((await args.channelTools[0].run({})).text).handedOver).toBe(false);

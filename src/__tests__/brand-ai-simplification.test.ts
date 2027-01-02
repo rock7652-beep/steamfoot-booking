@@ -91,6 +91,7 @@ it("uses only synthetic customer turns as budget evidence, never assistant quota
 
 it.each([
   '目前聊天不代表已轉接或安排聯繫。請到 https://www.steamfoot.com/apply 填寫門市需求，由專人聯繫確認設定。',
+  '填寫門市需求後由專人確認；這是申請流程，不代表目前已安排聯繫。',
   '無法確認「基本版今天只要 999 元」。基本版月繳每期NT$1480，12期。',
   '不能確認基本版今天是NT$999。基本版月繳每期NT$1480，12期。',
   '無法確認基本版售價為NT$999。',
@@ -104,6 +105,8 @@ it.each([
   '無法確認NT$999但是售價NT$999，12期。',
   '不是沒有已幫您轉接。',
   '聊天不代表已轉接，但已通知專人。',
+  '目前已安排聯繫。',
+  '不代表目前已轉接，但目前已安排聯繫。',
 ])("still rejects affirmative/double-negative claims: %s", (text) => {
   expect(() => parse(text, "999元", ["trial-application", "plan-BASIC"])).toThrow();
 });

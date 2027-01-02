@@ -13,7 +13,7 @@ import type { ActionResult } from "@/types";
 const input = z.object({
   storeId: z.string().min(1),
   message: z.string().min(1).max(STORE_AI_TRIAL_MESSAGE_MAX),
-  recent: z.array(z.object({ speaker: z.enum(["user", "assistant"]), text: z.string().max(1200) })).max(6),
+  recent: z.array(z.object({ speaker: z.enum(["user", "assistant"]), text: z.string().max(1200), checkedSlots: z.literal(true).optional() })).max(6),
 });
 
 /** Simulated chat only: no customer data, no store operation, no LINE message. */

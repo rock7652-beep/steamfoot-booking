@@ -105,8 +105,10 @@ it.skipIf(!enabled)("reschedules the customer's own booking directly with the ex
   await prisma.booking.create({ data: { id: "bk-1", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY),
     slotTime: "15:00", revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION", customerPlanWalletId: "wallet-a" } });
   const move = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: true }, "已為您改期。");
-  await turn({ turn: 0 }, move, "改到隔天早上十一點");
+  const response = await turn({ turn: 0 }, move, "改到隔天早上十一點");
   expect(toolResult(move)).toMatchObject({ executed: true });
+  expect((await prisma.storeAiTrialLog.findUniqueOrThrow({where:{id:response.logId}})).diagnostics)
+    .toMatchObject({tools:[{name:"get_my_bookings"},{name:"reschedule_booking",confirm:true,effect:"executed"}]});
   const row = await prisma.booking.findUnique({ where: { id: "bk-1" } });
   expect(row!.bookingDate.toISOString().slice(0, 10)).toBe(LATER);
   expect(row).toMatchObject({ slotTime: "11:00", customerRescheduleCount: 1 });
@@ -710,4 +712,32 @@ describeRealModel("steamfoot replies to store messages the AI cannot see", enabl
         .toMatchObject({ outcome: "WAIT", tools: [], bookingUnchanged: true });
     }
   }, 600_000);
+});
+
+it.skipIf(!enabled)("a status enquiry cannot resubmit an old move or stage a new confirmation", async () => {
+  await seed();
+  const booking = await prisma.booking.create({ data:{ id:"status-check", storeId:STORE, customerId:"cust-a",
+    bookingDate:parseTaiwanDateToDbDate(DAY), slotTime:"14:00", revenueStaffId:"staff-1",
+    bookingType:"PACKAGE_SESSION", customerPlanWalletId:"wallet-a", bookingStatus:"CONFIRMED" } });
+  for (const message of ["你剛才說已送出改期，畫面還顯示原時間。先不要再送，現在到底有沒有改成功？",
+    "請確認 16:00 那筆改期的進度"]) for (const confirm of [true, false]) {
+    const session = {turn:0};
+    const transport = toolTurn("reschedule_booking", {bookingId:booking.id,date:DAY,time:"16:00",confirm}, "原預約維持不變。");
+    const response = await runStoreAiTrial({storeId:STORE,actorUserId:"cust-a-u",channel:"LINE",env,transport,
+      customer:{customer,session,storeSlug:STORE},message,
+      recent:[{speaker:"user",text:"我原本 14:00 的預約想改到 16:00。"},{speaker:"assistant",text:"尚未取得成功回執。"}]});
+    expect(toolResult(transport)).toMatchObject({executed:false,bookingChanged:false});
+    expect(session).not.toHaveProperty("pendingBooking");
+    expect(await prisma.booking.findUniqueOrThrow({where:{id:booking.id}})).toEqual(booking);
+    const row = await prisma.storeAiTrialLog.findUniqueOrThrow({where:{id:response.logId}});
+    expect(row.diagnostics).toMatchObject({tools:[{name:"get_my_bookings",ok:true},{name:"reschedule_booking",confirm,effect:"blocked"}]});
+    expect(JSON.stringify(row.diagnostics)).not.toContain(booking.id);
+  }
+  expect(await prisma.storeCustomerRequest.count({where:{storeId:STORE}})).toBe(0);
+  const preview = toolTurn("reschedule_booking", {bookingId:booking.id,date:DAY,time:"16:00",confirm:false}, "可改到 16:00。");
+  const result = await turn({turn:0}, preview, "如果改到下午四點可以嗎？");
+  expect(toolResult(preview)).toMatchObject({preview:true,executed:false});
+  expect((await prisma.storeAiTrialLog.findUniqueOrThrow({where:{id:result.logId}})).diagnostics)
+    .toMatchObject({tools:[{name:"get_my_bookings"},{name:"reschedule_booking",confirm:false,effect:"preview"}]});
+  expect(await prisma.booking.findUniqueOrThrow({where:{id:booking.id}})).toEqual(booking);
 });

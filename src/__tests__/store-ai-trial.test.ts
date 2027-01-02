@@ -6,7 +6,7 @@ const slots = vi.hoisted(() => vi.fn());
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: slots }));
 import { parseStoreDialogue } from "@/server/services/store-ai-dialogue";
 import { runStoreAiTrial, StoreAiTrialError, storeAiStableCacheTtl, STORE_AI_LONG_CACHE_MIN_TURNS } from "@/server/services/store-ai-trial";
-import { aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
+import { aiCallableTools, aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
 
 const sources = [
   { id: "plans", title: "服務方案與價格", url: "", text: "體驗（體驗）：NT$499，1 次，購買後 30 天內使用\n10 次套餐（套餐）：NT$4,200，10 次" },
@@ -98,10 +98,10 @@ it("says a person or the store was told only when a tool actually did it this tu
 
 // Fake database: only the tables the trial may touch. Any other access throws.
 function fakeDb(opts: { used?: number; recentTurns?: number; bookableUntilDate?: Date; bookingOpensAt?: Date; spentInputTokens?: number;
-  mapUrl?: string; bankAccountNumber?: string; slug?: string; sellsPlans?: boolean } = {}) {
+  mapUrl?: string; bankAccountNumber?: string; slug?: string; sellsPlans?: boolean; address?: string; transportNote?: string } = {}) {
   const logs: Record<string, unknown>[] = [];
   const settings = { ...defaultAiButlerSettings(), enabled: false, assistantName: "小暖", styleNote: "親切自然",
-    capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true, cancel_booking: false }, knowledge: { transport: "捷運站旁" } };
+    capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true, cancel_booking: false }, knowledge: { transport: opts.transportNote ?? "捷運站旁" } };
   const db = {
     imageAnnouncementSet: { findUnique: async () => null },
     $transaction: async (fn: (tx: unknown) => unknown) => fn({
@@ -121,7 +121,7 @@ function fakeDb(opts: { used?: number; recentTurns?: number; bookableUntilDate?:
     },
     storeAiButlerSetting: { findUnique: async () => ({ ...settings, updatedAt: new Date() }) },
     store: { findUnique: async () => ({ name: "暖暖蒸足", slug: opts.slug ?? null }) },
-    shopConfig: { findUnique: async () => ({ shopName: "暖暖蒸足", shopPhone: "03-555-1234", address: "竹北市", lineOfficialId: null,
+    shopConfig: { findUnique: async () => ({ shopName: "暖暖蒸足", shopPhone: "03-555-1234", address: opts.address ?? "竹北市", lineOfficialId: null,
       mapUrl: opts.mapUrl ?? null, bankAccountNumber: opts.bankAccountNumber ?? null,
       bookingWindowDays: 14, bookableUntilDate: opts.bookableUntilDate ?? null, bookingOpensAt: opts.bookingOpensAt ?? null,
       customerBookingLeadMinutes: 30, trialEnabled: true, trialDefaultPrice: 499 }) },
@@ -281,9 +281,9 @@ it("gives the store's own map link and purchase page, never its transfer account
   vi.unstubAllEnvs();
 });
 
-const toolCall = (name: string, args: Record<string, unknown>) => Response.json({
+const toolCall = (name: string, args: Record<string, unknown>, id = "call-1") => Response.json({
   status: "completed", usage: { input_tokens: 2500, output_tokens: 20 },
-  output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: "call-1" }],
+  output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: id }],
 });
 
 it("lets the model choose the availability tool, runs it for this store and grounds the answer in it", async () => {
@@ -308,6 +308,69 @@ it("lets the model choose the availability tool, runs it for this store and grou
   expect(JSON.parse(output.output).availableSlots).toEqual([{ time: "14:00", seatsLeft: 3 }]);
   expect(result).toMatchObject({ outcome: "ANSWER", lookups: ["get_available_slots"], usage: { inputTokens: 5500, outputTokens: 100 } });
   expect(logs[0]).toMatchObject({ attempts: 1, diagnostics: { requests: 2, tools: [{ name: "get_available_slots", ok: true }] } });
+});
+
+it("lets an injected public lookup answer the parking case without sending customer text or authorizing store fees", async () => {
+  const address = "台中市梧棲區大智路二段239號";
+  const { db, logs } = fakeDb({ address, transportNote: "" });
+  const search = vi.fn(async () => ({ status: "found" as const, summary: "合成測試停車場：每小時 NT$10。",
+    citations: [{ title: "合成公告", url: "https://parking.example.com/lot" }] }));
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(toolCall("get_public_location", { terms: ["停車場"] }))
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
+        answer("合成測試停車場：每小時 NT$10。", { sourceIds: ["tool-public-location"] })) }] }] }));
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問附近可停車嗎？",
+    recent: [{ speaker: "user", text: "合成個資及前文不應進入搜尋" }], database: db, env, transport, publicLocationSearch: search });
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, ["停車場"], expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
+  expect(result).toMatchObject({ outcome: "ANSWER", lookups: ["get_public_location"] });
+  const final = JSON.parse(String(transport.mock.calls[1][1]?.body));
+  expect(final.tool_choice).toBe("none");
+  expect(JSON.stringify(final.input)).toContain("合成測試停車場");
+  expect(result.text).toBe("合成測試停車場：每小時 NT$10。\n\n[1] https://parking.example.com/lot");
+  expect(result.text).toContain("https://parking.example.com/lot");
+  expect(result.text).not.toContain("預約");
+  expect(JSON.stringify(logs[0].diagnostics)).not.toContain("合成測試停車場");
+
+  const disabled = reply(answer("目前沒有停車資訊。"));
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近可停車嗎", recent: [], database: db, env, transport: disabled });
+  expect((JSON.parse(String(disabled.mock.calls[0][1]?.body)).tools ?? []).some((t: {name: string}) => t.name === "get_public_location")).toBe(false);
+});
+
+it("uses the approved store transport note before spending on public parking search", async () => {
+  const address = "台中市梧棲區大智路二段239號";
+  const note = "青鳥測試停車場，收費以現場為準。";
+  const { db, logs } = fakeDb({ address, transportNote: note });
+  const search = vi.fn(async () => ({ status: "not_found" as const }));
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
+        answer(note, { sourceIds: ["note-transport"] })) }] }] }));
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問附近能停車嗎？",
+    recent: [], database: db, env, transport, publicLocationSearch: search });
+  expect(search).not.toHaveBeenCalled();
+  expect(result.outcome).toBe("ANSWER");
+  expect(result.text).toContain(note);
+  expect(logs[0].diagnostics).not.toHaveProperty("publicLookup");
+});
+
+it("supplements an insufficient approved transport note with exactly one paid-parking search", async () => {
+  const address = "台中市梧棲區大智路二段239號";
+  const { db, logs } = fakeDb({ address, transportNote: "捷運站旁" });
+  const search = vi.fn(async () => ({ status: "found" as const, summary: "合成收費停車場：每小時 NT$10。",
+    citations: [{ title: "合成公告", url: "https://parking.example.com/lot" }] }));
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(toolCall("get_public_location", { terms: ["停車場", "收費", "費率"] }))
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
+        answer("合成收費停車場：每小時 NT$10。", { sourceIds: ["tool-public-location"] })) }] }] }));
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近有收費停車場嗎？",
+    recent: [], database: db, env, transport, publicLocationSearch: search });
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, ["停車場", "收費", "費率"], expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
+  expect(result.outcome).toBe("ANSWER");
+  expect(result.text).toContain("合成收費停車場");
+  expect(result.text).toContain("https://parking.example.com/lot");
+  expect(logs[0].diagnostics).toHaveProperty("publicLookup", "found");
 });
 
 it("offers no availability tool when the store has not authorised it, and rejects out-of-range dates", async () => {
@@ -447,7 +510,7 @@ it("on the official LINE, the store's menu and auto-replies stay as designed and
   // 優先自主解決，必要時才轉達 (shared by every module): answer what is known; a request for a person is never blocked.
   for (const text of [line, trial]) {
     expect(text).toContain("優先自主解決");
-    expect(text).toContain("超權、客訴或要求真人時先答能確認的，再依可用工具轉達");
+    expect(text).toContain("超權的具體委託、客訴或要求真人時先答能確認的，再依可用工具轉達");
     expect(text).toContain("不承諾個人優惠");
     expect(text).not.toMatch(/優惠[^。]{0,20}轉給門市確認|無從核對時，不自行承諾/);
   }
@@ -547,7 +610,8 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
       const rules = storeDialogueInstructions(defaultAiButlerSettings(), store, channel, store === "蒸足");
       expect(rules).toContain("提早到不等於改期");
       expect(rules).toContain("無位提供查證的替代時段");
-      expect(rules).toContain("例外或超權轉達店長");
+      expect(rules).toContain("已委託的例外或超權店務轉達店長");
+      expect(rules).toContain("已明確委託轉達的事項免再確認");
       expect(rules).toContain("不承諾接待");
       expect(rules).toContain("尊重店長同意，核對紀錄勿重送");
       expect(rules).toContain("未改成保留原約");
@@ -563,8 +627,8 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
       expect(rules).toContain("合看引用與前文");
       expect(rules).toContain("意向不等於授權");
       expect(rules).toContain("assistant 是你");
-      expect(rules).toContain("補充你或門市剛問的資料、有待辦時必須 answer");
-      expect(rules).toContain("孤立人數（含引用缺失）");
+      expect(rules).toContain("未解決、改口或補充已詢問的資料就接續");
+      expect(rules).toContain("缺原文影響回答時簡短釐清");
       expect(rules).toContain("不查工具，action 用 wait");
       expect(rules).toContain("僅轉達改期則原約不變");
     }
@@ -649,7 +713,7 @@ describe("waiting is a decision, not a failure (HC1 real-model case, 2026-12-04)
     expect(line).toContain("明確問題、需求、身體不適或安全疑慮照常處理");
     expect(line).toContain("合看引用與前文");
     // 12/11 暖沐：回應門市在 LINE 官方帳號後台傳的訊息（AI 看不到）也算在回門市：等待。
-    expect(line).toContain("像在回門市（含你看不到的門市訊息）");
+    expect(line).toContain("只回應門市（含不可見原文）");
     // The handover rule lives in the handover tool and the claim validators, not repeated here (subtraction).
     expect(line).not.toContain("不必轉接真人");
     expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("wait");
@@ -702,6 +766,31 @@ it("caches the stable prefix for 12 hours only once the store answers often enou
   await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "體驗多少？", database: db, env, transport, recent: [] });
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
   expect(body.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit", ttl: "12h" });
+});
+
+it("allows clarification for an unresolved party size without enabling tools", async () => {
+  const prompt = "請問您指的是哪一場活動呢？";
+  const transport = reply({ action: "answer", answer: prompt, sourceIds: [], gap: "" });
+  const context = { id: "conversation-context", title: "引用", text: "引用原文無法取得。", unavailableQuote: true };
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "我們會去，2 位",
+    recent: [], channel: "LINE", database: fakeDb().db, env, transport, contextSources: [context] });
+  expect(result.outcome).toBe("ANSWER");
+  expect(result.text).toBe(prompt);
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect(body.text.format.schema.properties.action.enum).toEqual(["answer", "wait"]);
+  expect(aiCallableTools(body)).toEqual([]);
+});
+
+it("treats an invisible staff invitation as missing evidence, not a mandatory WAIT on date questions", async () => {
+  const prompt = "請問您指的是哪一場活動呢？";
+  const transport = reply({ action: "answer", answer: prompt, sourceIds: [], gap: "" });
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問這樣是12/27還是1/9？",
+    recent: [], channel: "LINE", activityStaffContext: true, database: fakeDb().db, env, transport });
+  expect(result.outcome).toBe("ANSWER");
+  const instructions = aiRequestInstructions(transport.mock.calls[0][1]?.body);
+  expect(instructions).toContain("本輪無可見門市邀約原文");
+  expect(instructions).toContain("有明確問題仍回答");
+  expect(instructions).not.toContain("必須 action=wait");
 });
 
 it("AI Core phase B: the LINE answer schema has no simulated action; an answer without it parses as none", async () => {
@@ -776,3 +865,85 @@ it.each(["請問要帶什麼？經期可以蒸？", "月經來可以預約嗎", 
     expect(aiRequestInstructions(body)).toContain("經期可約免告知核准");
   },
 );
+
+it("records only the approved note version cited in an official AI answer, without storing note text", async () => {
+  const note = "青鳥測試停車場，收費以現場為準。";
+  const {db,logs} = fakeDb({transportNote:note});
+  const transport = reply({action:"answer",answer:note,sourceIds:["note-transport"],gap:""});
+  const result = await runStoreAiTrial({storeId:"s1",actorUserId:"u1",message:"附近可以停車嗎？",channel:"LINE",recent:[],database:db,env,transport});
+  expect(result.outcome).toBe("ANSWER");
+  expect(logs[0].diagnostics).toMatchObject({knowledgeNoteUse:{"note-transport":expect.stringMatching(/^[a-f0-9]{64}$/)}});
+  expect(JSON.stringify(logs[0].diagnostics)).not.toContain(note);
+});
+
+it("limits LINE drafts at generation and rejects overflow without clipping prices or links", async () => {
+  const { storeDialogueDomain } = await import("@/server/services/store-ai-dialogue");
+  const url = "https://example.com/store/info";
+  const evidence = [...sources, {id:"site",title:"官方資訊",url:"",text:url}];
+  const make = (channel:"LINE"|"TRIAL"|"MSGR") => storeDialogueDomain(
+    {version:"fixture",sources:evidence},defaultAiButlerSettings(),"測試店",[],channel).domain;
+  const line = make("LINE");
+  expect(line.format(evidence)).toMatchObject({schema:{properties:{answer:{maxLength:500}}}});
+  for (const other of [make("TRIAL"),make("MSGR")])
+    expect(other.format(evidence)).toMatchObject({schema:{properties:{answer:{maxLength:1200}}}});
+  const tail = "體驗 NT$499。\n"+url;
+  const text = "字".repeat(500-tail.length)+tail;
+  const parse = (value:string) => line.parse(answer(value,{sourceIds:["plans","site"]}),evidence,{} as never,"費用");
+  expect(parse(text)).toMatchObject({text});
+  expect(() => parse("多"+text)).toThrow("INVALID_TEXT");
+  expect(() => parse(text.replace("499","599"))).toThrow("UNAPPROVED_PRICE");
+});
+
+it.each(["", "今天"])("does not execute an unsolicited capacity call with a model-generated date (%s)", async prefix => {
+  const { toLocalDateStr } = await import("@/lib/date-utils");
+  const transport = reply(answer("請立即打 119。", {sourceIds:["store"]}))
+    .mockResolvedValueOnce(toolCall("get_available_slots", {date:toLocalDateStr()}));
+  const {db} = fakeDb();
+  const result = await runStoreAiTrial({storeId:"s1", actorUserId:"u1", database:db, env, transport,
+    message:prefix + "肩膀痠、頭重，突然單側無力、走路不穩，可以蒸足嗎？",
+    recent:[{speaker:"user",text:"明天有位嗎？"},{speaker:"assistant",text:"明天還有空位。"}]});
+  expect(aiCallableTools(String(transport.mock.calls[0][1]?.body))).not.toContain("get_available_slots");
+  expect(slots).not.toHaveBeenCalled();
+  expect(result.outcome).toBe("ANSWER");
+});
+
+it("retains a date in unanswered customer fragments without borrowing one from a prior answer", async () => {
+  const transport = reply(answer("請問幾位？", {sourceIds:["store"]}));
+  await runStoreAiTrial({storeId:"s1", actorUserId:"u1", database:fakeDb().db, env, transport,
+    message:"我們兩人一起。", recent:[{speaker:"user",text:"明天"}]});
+  expect(aiCallableTools(String(transport.mock.calls[0][1]?.body))).toContain("get_available_slots");
+});
+
+describe("a follow-up about seats reads live capacity again, decided by the previous reply's recorded read", () => {
+  const turn = async (previous: string, message: string, checkedSlots = true) => {
+    const { toLocalDateStr, addTaiwanDuration } = await import("@/lib/date-utils");
+    const date = addTaiwanDuration(toLocalDateStr(), 1, "DAY");
+    slots.mockResolvedValue({slots:[{startTime:"19:00",available:0},{startTime:"18:00",available:2}]});
+    const transport = reply(answer("19:00 已滿，18:00 還有 2 位。",{sourceIds:["tool-availability"]}))
+      .mockResolvedValueOnce(toolCall("get_available_slots",{date}));
+    const result = await runStoreAiTrial({storeId:"s1",actorUserId:"u1",message,database:fakeDb().db,env,transport,
+      recent:[{speaker:"user",text:previous},{speaker:"assistant",text:"19:00 目前已滿。",...(checkedSlots ? {checkedSlots:true as const} : {})}]});
+    return {result,date,bodies:transport.mock.calls.map(c=>String(c[1]?.body))};
+  };
+  const forced = {type:"function",name:"get_available_slots"};
+  it.each(["明天晚上7點可以嗎","1/2 19:00 可以嗎","1月2日晚上七點可以嗎","這週六 19:00","我原本 2027-01-02 14:00 的預約，想看看同日 19:00。"])(
+    "however the date was worded: %s", async previous => {
+      for (const message of ["那還有空位嗎？","改到已滿的時段可以嗎？"]) {
+        slots.mockClear();
+        const {result,date,bodies} = await turn(previous,message);
+        expect(JSON.parse(bodies[0]).tool_choice).toEqual(forced);
+        expect(JSON.parse(bodies[1]).tool_choice).not.toEqual(forced);
+        expect(slots).toHaveBeenCalledWith("s1",date,{customer:true,allowPast:false});
+        expect(result).toMatchObject({outcome:"ANSWER",lookups:["get_available_slots"]});
+        expect(bodies[0]).not.toContain("checkedSlots");
+      }
+    });
+  it("leaves the choice to the model when the previous reply read no slots, even with a full date", async () => {
+    const {bodies} = await turn("我原本 2027-01-02 14:00 的預約，想看看同日 19:00。","那還有空位嗎？",false);
+    expect(JSON.parse(bodies[0]).tool_choice).not.toEqual(forced);
+  });
+  it.each(["謝謝","請問地址在哪裡？"])("does not force a read on an unrelated message: %s", async message => {
+    const {bodies} = await turn("明天晚上7點可以嗎",message);
+    expect(JSON.parse(bodies[0]).tool_choice).not.toEqual(forced);
+  });
+});

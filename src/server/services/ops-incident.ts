@@ -2,13 +2,13 @@ import "server-only";
 import {Prisma} from "@prisma/client";
 import {inferCause} from "./ops-diagnosis";
 import {prisma} from "@/lib/db";
-import {AUDIT_FAST_ATTEMPTS} from "./operation-audit-outbox";
+import {AUDIT_FAST_ATTEMPTS,AUDIT_MAX_ATTEMPTS} from "./operation-audit-outbox";
 import {OPS_BEAT,expectedJobs} from "./ops-heartbeat";
 import {parseFailures} from "@/lib/ops-run";
 import {diagnose,firstCase,groupOps,opsStats,opsVisible,type OpsClosure,type OpsRow} from "@/lib/ops-incident";
 
 type Raw=Omit<OpsRow,"cause"|"exhausted">&{position:number;sample:string|null;notice:string|null;unconfirmed:boolean|null;
-  "quotaOnly":boolean|null;gaveUp:boolean|null;runStatus:string|null;sent:number|null;skipped:number|null;failures:unknown};
+  "quotaOnly":boolean|null;runStatus:string|null;sent:number|null;skipped:number|null;failures:unknown};
 
 /** Sanitized read model shared by the HQ page and the external watchdog. Raw text stays in this function. */
 async function readIncidents(){
@@ -26,7 +26,8 @@ async function readIncidents(){
       AND (SELECT bool_and(d->>'error' ILIKE '%monthly limit%') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.summary#>'{reminders,details}')='array'
         THEN c.summary#>'{reminders,details}' ELSE '[]'::jsonb END) d WHERE d->>'status'='FAILED') AS "quotaOnly",
     c.status::text AS "runStatus",c.sent,c.skipped,c.summary->'failures' AS failures,
-    CASE WHEN g.code='AUDIT' THEN EXISTS(SELECT FROM "OperationAuditOutbox" o WHERE o.payload->>'storeId'=g.scope AND o."deliveredAt" IS NULL AND o.attempts>=${AUDIT_FAST_ATTEMPTS}) END AS "gaveUp",
+    CASE WHEN audit.attempts>=${AUDIT_MAX_ATTEMPTS} THEN 'stopped'
+         WHEN audit.attempts>=${AUDIT_FAST_ATTEMPTS} THEN 'daily' END AS "auditRetry",
     CASE WHEN g.position=1 AND g.closed IS NULL AND g.code IN ('OPERATION_CLAIM','UNAPPROVED_PRICE') AND g.source<>'品牌 AI' THEN (
       SELECT count(*)::int FROM "StoreAiTrialLog" l WHERE l."storeId"=g.scope AND l."createdAt" AT TIME ZONE 'UTC'>g.first AND l.outcome='ANSWER'
        AND l.diagnostics->'failures' @> jsonb_build_array(jsonb_build_object('code',g.code))
@@ -37,6 +38,13 @@ async function readIncidents(){
        AND e."featureKey" IN ('business.music','business.fitness')
        AND (e."startsAt" IS NULL OR e."startsAt"<=now()) AND (e."expiresAt" IS NULL OR e."expiresAt">now())), '課程') END AS industry
   FROM grouped g LEFT JOIN "Store" s ON g.scope=s.id
+  LEFT JOIN LATERAL (
+    SELECT max(o.attempts) AS attempts FROM "OpsIncidentSignal" j
+    JOIN "OperationAuditOutbox" o ON o.id=j.ref AND o.payload->>'storeId'=j.scope
+    WHERE g.code='AUDIT' AND g.position=1 AND g.closed IS NULL
+      AND j.scope=g.scope AND j.source=g.source AND j.code=g.code AND NOT j.ok
+      AND j."at" BETWEEN g.first AND g.last AND o."deliveredAt" IS NULL
+  ) audit ON true
   LEFT JOIN LATERAL (SELECT j.ref FROM "OpsIncidentSignal" j WHERE j.scope=g.scope AND j.source=g.source AND j.code=g.code
     AND NOT j.ok AND j."at"=g.last ORDER BY j.ref DESC LIMIT 1) latest ON true
   LEFT JOIN "ErrorLog" e ON g.source='系統' AND e.id=latest.ref AND coalesce(e."storeId",'')=g.scope
@@ -44,10 +52,10 @@ async function readIncidents(){
   LEFT JOIN "CronRunLog" c ON g.code='RUN' AND c.id=latest.ref
   WHERE g.position=1 OR g.closed>=${since} ORDER BY g.closed NULLS FIRST,g.last DESC LIMIT 2000`;
   const now=Date.now();
-  const all=raw.map(({sample,notice,unconfirmed,quotaOnly,gaveUp,runStatus,sent,skipped,failures,...row})=>{
+  const all=raw.map(({sample,notice,unconfirmed,quotaOnly,runStatus,sent,skipped,failures,...row})=>{
     const run=runStatus?{status:runStatus,sent,skipped,failures:parseFailures(failures)}:null;
     const cause=diagnose(row,{hypothesis:sample?inferCause(sample):null,notice,unconfirmed:!!unconfirmed,quotaOnly:!!quotaOnly,run:run?.failures});
-    return {...row,cause,run,exhausted:!!gaveUp,operation:sample?.match(/Invalid `prisma\.([$A-Za-z]+(?:\.[A-Za-z]+)?)\(\)`/)?.[1]??null};
+    return {...row,cause,run,exhausted:row.auditRetry==="stopped",operation:sample?.match(/Invalid `prisma\.([$A-Za-z]+(?:\.[A-Za-z]+)?)\(\)`/)?.[1]??null};
   });
   return {
     rows:all.filter(r=>r.position===1) as OpsRow[],

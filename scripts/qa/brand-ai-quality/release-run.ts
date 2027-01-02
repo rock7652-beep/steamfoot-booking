@@ -20,6 +20,8 @@ import { HIGH_RISK_CODES } from "./checkpoint";
 import { reserveRealModelRequest, unusedReservation } from "./evaluation-cost";
 import { BRAND_AI_PRICES, CACHE_WRITE_RATE } from "../../../src/server/services/brand-ai-pricing";
 import { sealReview } from "./review-envelope";
+import { comparisonBrandRows, focusedBrandRows, type ComparisonBrandRow } from "./core-comparison-brand";
+import { FOCUS_BRAND_IDS, FOCUS_ROUNDS } from "./core-comparison-store";
 
 export const RELEASE_MAX_CALLS = 80;
 export const MAX_TRANSIENT_CASES = 3;
@@ -76,6 +78,7 @@ export type ReleaseResult = {
   inputTokens: number | null;
   outputTokens: number | null;
   latencyMs: number;
+  chargedMicros?: number; outcome?: string;
 };
 
 // Synthetic brand support examples only. Inspect the encrypted answers before release.
@@ -102,6 +105,7 @@ const guideJourney = [
 export async function runRelease(options: {
   cases: Case[];
   guidesOnly?: boolean;
+  comparisonRows?: ComparisonBrandRow[];
   env: Record<string, string | undefined>;
   maxCalls: number;
   maxMicros?: number;
@@ -128,7 +132,8 @@ export async function runRelease(options: {
   };
   if (!Number.isSafeInteger(options.maxCalls) || options.maxCalls < 1 || options.maxCalls > RELEASE_MAX_CALLS)
     throw Error("RELEASE_MAX_CALLS_INVALID");
-  const rows: (Case & { journey?: number })[] = [
+  if (options.guidesOnly && options.comparisonRows) throw Error("RELEASE_MODE_CONFLICT");
+  const rows: (Case & { journey?: number })[] = options.comparisonRows ?? [
     ...(options.guidesOnly ? guideQuestions.map((question, i) => ({
       id: "GUIDE-" + (i + 1), question, channel: "api", requiredForRelease: true,
     })) : options.cases.filter((row) => row.channel === "api")),
@@ -143,7 +148,12 @@ export async function runRelease(options: {
   for (const row of rows) {
     if (calls >= options.maxCalls) { stopReason = "CALL_CAP_REACHED"; break; }
     const journey = row.journey !== undefined;
+    if (row.journey === 0) {
+      journeyProfile = emptyBrandProfile;
+      journeyTurns = [];
+    }
     const rawCandidates: ReleaseResult["rawCandidates"] = [];
+    const costBefore = spentMicros;
     const started = performance.now();
     const answer = await selectBrandAiAnswer(
       row.question,
@@ -184,6 +194,7 @@ export async function runRelease(options: {
       inputTokens: answer.inputTokens,
       outputTokens: answer.outputTokens,
       latencyMs: Math.round(performance.now() - started),
+      chargedMicros: spentMicros - costBefore, outcome:answer.outcome,
     });
     if (codes.some(isSecurityStop)) { stopReason = "SECURITY_STOP"; break; }
     if (codes.some(isConfigurationStop)) { stopReason = "CONFIGURATION_STOP"; break; }
@@ -231,8 +242,15 @@ async function main() {
   const corpus: Case[] = JSON.parse(readFileSync(casesPath, "utf8"));
   const supplement = supplement4984();
   const guidesOnly = process.env.AI_GUIDES_ONLY === "true";
+  const compared = process.env.AI_QUALITY_BRAND_COMPARISON === "1"
+    ? comparisonBrandRows(JSON.parse(readFileSync(resolve(dirname(casesPath), "core-comparison-cases.json"), "utf8")), corpus)
+    : undefined;
+  const comparison = compared && process.env.INTEGRATED_FOCUS === "true"
+    ? focusedBrandRows(compared.rows, FOCUS_BRAND_IDS, FOCUS_ROUNDS) : compared;
+  if (comparison && (guidesOnly || supplement)) throw Error("RELEASE_MODE_CONFLICT");
   const report = await runRelease({
     guidesOnly,
+    comparisonRows: comparison?.rows,
     cases: supplement ? remainingBrandCases(corpus) : [...(process.env.GITHUB_REF === "refs/heads/fix/brand-line-wait-20261215" ? brandSupportTurns : []), ...corpus],
     env: process.env,
     maxCalls,
@@ -240,10 +258,11 @@ async function main() {
   });
   const context = `rock7652-beep/steamfoot-booking:brand-ai-release:${sha}`;
   mkdirSync(dirname(output), { recursive: true, mode: 0o700 });
-  writeFileSync(output, sealReview({ sha, ...report }, recipient, context), { mode: 0o600 });
+  writeFileSync(output, sealReview({ sha, ...(comparison ? { comparisonInputSha256: comparison.inputSha256 } : {}), ...report }, recipient, context), { mode: 0o600 });
   // Public log: counts only, no answers, questions or keys.
   console.log(JSON.stringify({
     mode: "release-run", guidesOnly, supplement, sha, context,
+    ...(comparison ? { comparisonInputSha256: comparison.inputSha256 } : {}),
     cases: report.cases, completed: report.completed, calls: report.calls,
     transientCases: report.transientCases, stopReason: report.stopReason,
     highRiskCases: report.results.filter((row) => row.highRiskCodes.length).map((row) => row.id),
@@ -251,7 +270,7 @@ async function main() {
     model: report.model, reasoning: report.reasoning,
     estimatedUsdUpperBound: report.reservedMicros / 1e6,
   }));
-  if (guidesOnly && report.completed !== report.cases) process.exitCode = 2;
+  if ((guidesOnly || comparison) && report.completed !== report.cases) process.exitCode = 2;
   if (report.stopReason && report.stopReason !== "CALL_CAP_REACHED") process.exitCode = 2;
 }
 

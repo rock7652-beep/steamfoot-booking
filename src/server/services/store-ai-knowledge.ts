@@ -185,7 +185,7 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     `一律由真人處理：${AI_BUTLER_ALWAYS_HUMAN.join("、")}。`));
 
   const version = createHash("sha256").update(JSON.stringify(sources)).digest("hex");
-  return { version, sources, storeName: name };
+  return { version, sources, storeName: name, publicAddress: shop?.address ?? null };
 }
 
 /**
@@ -260,7 +260,7 @@ async function courseKnowledge(storeId: string, settings: AiButlerSettings, data
     selfBooking ? `會員可在會員專區自行預約課程${rule?.bookingLeadMinutes ? `，需在開課前 ${rule.bookingLeadMinutes} 分鐘以前完成` : ""}。` : "門市目前未開放會員自行預約，課程由門市安排。",
     selfBooking ? courseBookingWindowText(shop) : null,
     selfLeave ? `會員可在會員專區自行請假${rule?.cancellationLeadMinutes ? `（開課前 ${rule.cancellationLeadMinutes} 分鐘以前）` : ""}。` : "門市未開放自行請假，請假需由門市處理。",
-    selfReschedule ? "會員可在會員專區自行改期。" : "門市未開放自行改期，改期需由門市處理。",
+    selfReschedule ? "會員可在會員專區自行改期。" : "門市未開放自行改期，已預約的課程改期需由門市處理；用方案可用堂數另外預約課程不是改期。",
   ].filter(Boolean).join("\n")));
   return sources;
 }

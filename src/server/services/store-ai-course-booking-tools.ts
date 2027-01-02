@@ -9,6 +9,7 @@ import { runAsVerifiedChannelCustomer } from "@/lib/verified-channel-customer";
 import { getCourseActiveCards } from "@/server/queries/course-balance-summary";
 import { courseMemberOpenSessionWhere, readSportsSessionRules } from "@/server/queries/course-member-reads";
 import type { AiDialogueTool } from "./brand-ai-provider";
+import { memberCardEligibility, PLAN_SESSION_SELECT } from "./store-ai-course-plans";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
 import { storeAiConfirmation, storeAiRequestUuid, type StoreAiSession } from "./store-ai-operation";
 
@@ -63,7 +64,7 @@ export function storeAiCourseBookingTools(input: {
     const found = await course.courseSession.findMany({
       where: { ...courseMemberOpenSessionWhere(storeId, { start: startsAt, end: startsAt }, assigned),
         ...(only.name ? { nameSnapshot: { contains: only.name } } : {}), ...(only.templateId ? { templateId: only.templateId } : {}) },
-      select: { id: true, templateId: true, nameSnapshot: true, startsAt: true, pointCost: true, template: { select: { classType: true } } },
+      select: PLAN_SESSION_SELECT,
       orderBy: [{ nameSnapshot: "asc" }, { id: "asc" }], take: 10 });
     // An exact name wins over partial matches (「瑜伽」 must not also pick 「空中瑜伽」 at the same time; Codex).
     const exact = only.name ? found.filter((c) => c.nameSnapshot === only.name) : [];
@@ -116,9 +117,13 @@ export function storeAiCourseBookingTools(input: {
         if (!courseSelfBookingEnabled(rule)) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行預約", facts);
         if (await course.courseBooking.findFirst({ where: { storeId, sessionId, customerId: customer.customerId, status: "RESERVED" }, select: { id: true } }))
           return { text: JSON.stringify({ executed: false, error: "ALREADY_BOOKED", ...facts, reason: "本人已預約這堂課" }) };
-        const cards = (await getCourseActiveCards(storeId, customer.customerId, await music())).filter((c) => c.available > 0);
+        const active = (await getCourseActiveCards(storeId, customer.customerId, await music())).filter((c) => c.available > 0);
+        // Only plans this class accepts are offered or used, by the same rules the booking enforces.
+        const eligible = await memberCardEligibility(storeId, active.map((c) => c.id), await music(), course);
+        const usable = await Promise.all(active.map((c) => eligible(c.id, target)));
+        const cards = active.filter((_, i) => usable[i]);
         const card = typeof planId === "string" ? cards.find((c) => c.id === planId) : cards.length === 1 ? cards[0] : undefined;
-        if (!cards.length) return { text: JSON.stringify({ executed: false, error: "INSUFFICIENT_ENTITLEMENT", ...facts, reason: "沒有可使用的有效方案，需先購買方案或聯繫門市" }) };
+        if (!cards.length) return { text: JSON.stringify({ executed: false, error: "INSUFFICIENT_ENTITLEMENT", ...facts, reason: active.length ? "現有方案不適用這堂課（適用課程或期限不符），需由門市確認" : "沒有可使用的有效方案，需先購買方案或聯繫門市" }) };
         if (!card) return { text: JSON.stringify({ executed: false, error: "PLAN_CHOICE_NEEDED", ...facts, reason: "請顧客選擇要使用的方案",
           plans: cards.slice(0, 6).map((c) => ({ planId: c.id, plan: c.name, available: c.available, unit: c.unit === "SESSION" ? "堂" : "點" })) }) };
         // Same cost the reservation stores (music: a lesson card is 1 lesson, points follow the class price; Codex).

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { StoreAiSession } from "@/server/services/store-ai-operation";
-import { guardStoreAiRescheduleChoice } from "@/server/services/store-ai-reschedule-choice";
+import { guardStoreAiRescheduleChoice, offeredWithoutHeldReschedule } from "@/server/services/store-ai-reschedule-choice";
 
 const original = { bookingId: "booking", date: "2026-12-09", time: "01:00", confirm: true };
 const alternative = { ...original, time: "00:00" };
@@ -59,4 +59,29 @@ it("requires a choice after read-only availability produced alternatives", async
     "01:00 額滿，原預約保留。可改到 00:00 或 02:00，請問您想改到哪個時段？").run({ bookingId: "booking", request: "改到 00:00" });
   expect(JSON.parse(result.text)).toMatchObject({ error: "RESCHEDULE_SLOT_CHOICE_REQUIRED", requestRecorded: false });
   expect(candidate.run).not.toHaveBeenCalled();
+});
+
+it("does not relay a move the customer declined, but still relays other needs that contain a refusal", async () => {
+  const hold = "先不要再送，現在到底有沒有改成功？";
+  const ask = tool("request_booking_change");
+  const refused = await guardStoreAiRescheduleChoice(ask, { turn: 1 }, hold).run({ bookingId: "booking", kind: "RESCHEDULE", request: "改到 16:00" });
+  expect(JSON.parse(refused.text)).toMatchObject({ error: "CHANGE_NOT_REQUESTED", managerNotified: false });
+  expect(ask.run).not.toHaveBeenCalled();
+  const move = tool("reschedule_booking");
+  const blocked = await guardStoreAiRescheduleChoice(move, { turn: 1 }, hold).run({ ...original, confirm: false });
+  expect(JSON.parse(blocked.text)).toMatchObject({ error: "REVIEW_REQUIRED", reason: expect.stringContaining("沒有交給門市") });
+  expect(move.run).not.toHaveBeenCalled();
+  await guardStoreAiRescheduleChoice(ask, { turn: 1 }, "不要兩位了，改成一位").run({ bookingId: "booking", kind: "PEOPLE", request: "改為一位" });
+  await guardStoreAiRescheduleChoice(ask, { turn: 1 }, "請門市幫我改到下週").run({ bookingId: "booking", kind: "RESCHEDULE", request: "改到下週" });
+  expect(ask.run).toHaveBeenCalledTimes(2);
+});
+
+it("offers only what answers the result in the turn that holds the reschedule just discussed", () => {
+  const names = ["get_my_bookings", "get_available_slots", "request_human_support", "reschedule_booking", "move_some_people", "request_booking_change", "report_cannot_attend", "relay_customer_request"];
+  const offer = (message: string, previous: string) => offeredWithoutHeldReschedule(names.map((name) => ({ name })), message, previous).map((t) => t.name);
+  const previous = "改期請求已送出，但目前未取得成功回執。", hold = "先不要再送，現在到底有沒有改成功？";
+  expect(offer(hold, previous)).toEqual(["get_my_bookings", "request_human_support", "report_cannot_attend"]);
+  expect(offer("不要改 16:00，17:00 有位嗎？", previous)).toContain("get_available_slots");
+  expect(offer("改到 17:00 可以嗎？", previous)).toEqual(names);
+  expect(offer("不要兩位了，改成一位", "您的預約是兩位。")).toEqual(names);
 });

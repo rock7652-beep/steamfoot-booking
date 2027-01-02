@@ -93,6 +93,9 @@ export function multiStoreEstimates(): string {
   return lines.join("\n");
 }
 
+/** What paid use costs, in one wording for the trial source and for an answer that mentions it without a price. */
+export const PAID_USE_LINE = `正式使用另計，月繳每期 NT$${Math.min(...PUBLIC_PRICING_PLANS.map(p => p.monthly))} 起，最低承諾 12 個月。`;
+
 /** Explicit public allowlist, never a filesystem/doc crawler or tenant query. */
 export function brandKnowledge(query: string, now = Date.now(), context?: {question: string; profile: BrandProfile}) {
   const offer = getPublicPricingOffer(now),
@@ -127,9 +130,10 @@ export function brandKnowledge(query: string, now = Date.now(), context?: {quest
     source("brand", "蒸管家", "/pricing", BRAND_AI_FAQ[0].answer),
     source(
       "trial-application",
-      "申請免費體驗的流程",
+      "免費體驗與轉正式收費",
       "/apply",
       BRAND_AI_FAQ[2].answer +
+        "\n" + PAID_USE_LINE +
         "\n這是公開申請後續流程，不代表聊天已轉接或已安排聯繫。",
     ),
     source(
@@ -144,7 +148,9 @@ export function brandKnowledge(query: string, now = Date.now(), context?: {quest
       "subscription",
       "月繳條件及資料政策",
       "/pricing",
-      PUBLIC_MONTHLY_SUBSCRIPTION_COPY + "\n" + PUBLIC_SUBSCRIPTION_RETENTION,
+      PUBLIC_MONTHLY_SUBSCRIPTION_COPY + "\n" + PUBLIC_SUBSCRIPTION_RETENTION +
+        // Whether something is free and what it costs are one question: both halves live in the same source.
+        "\n正式使用按方案收費；正式使用前可先免費體驗：" + PUBLIC_TRIAL_COPY.activation,
     ),
     source(
       "branches",

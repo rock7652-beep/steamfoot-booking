@@ -97,7 +97,13 @@ export function OpsPanel({rows:all,available,heartbeat,stats,coreIssues,checkedA
       {selected.run.failures.length?<ul className="list-disc pl-5">{selected.run.failures.map(f=><li key={f.stage+f.code}>{describeFailure(f)}</li>)}</ul>
        :<p>這次執行沒有留下失敗原因。</p>}
      </div>}</div>
-    <div><h4 className="font-semibold">處理方式</h4><p>{levels[book.level]}{book.repair}</p></div>
+    <div><h4 className="font-semibold">處理方式</h4>
+     {selected.auditRetry==="stopped"
+      ?<p>至少一筆紀錄已達重試上限。請由總部核對原操作與稽核紀錄，依查核結果處理。</p>
+      :<p>{selected.auditRetry==="daily"
+       ?"快速重試已結束，仍會每天補寫一次。總部可先核對原操作與稽核紀錄。"
+       :levels[book.level]+book.repair}</p>}
+    </div>
     <div><h4 className="font-semibold">結案條件</h4><p>{book.proof}</p>
      {selected.verified&&!selected.closed&&<p>第一次成功：{formatTWDateTime(selected.verified)}。</p>}
      {selected.closures?.map(t=><p key={t.toISOString()}>結案：{formatTWDateTime(t)}。</p>)}</div>

@@ -21,7 +21,8 @@ function day(date: string) {
 const at = (date: unknown, time: unknown) => (isDate(date) && isTime(time) ? `${day(date)} ${time}` : null);
 const fullDate = (v: unknown) => (isDate(v) ? v.replaceAll("-", "/") : null);
 
-function parse(text: string): Result | null {
+/** Read only actual top-level fields from a complete tool receipt, never embedded prose or a preview. */
+export function parseStoreAiToolResult(text: string): Result | null {
   try {
     const value = JSON.parse(text);
     return value && typeof value === "object" && !Array.isArray(value) ? value as Result : null;
@@ -230,7 +231,7 @@ function changedNothing(r: Result) {
 export function storeAiToolFact(toolName: string) {
   const summarize = SUMMARIES[toolName];
   return summarize ? (text: string): PartialFact | null => {
-    const r = parse(text);
+    const r = parseStoreAiToolResult(text);
     const line = r?.error === "RESCHEDULE_SLOT_CHOICE_REQUIRED"
       ? "原預約維持不變。請告訴我您想改到哪一天、幾點。"
       : r ? summarize(r) : null;
@@ -258,7 +259,7 @@ export function completedStoreWork(calls: { name: string; text: string }[]): Par
   const done: Partial<Record<StoreAiWork, number>> = {};
   const add = (work: StoreAiWork) => { done[work] = (done[work] ?? 0) + 1; };
   for (const call of calls) {
-    const r = parse(call.text);
+    const r = parseStoreAiToolResult(call.text);
     if (!r) continue;
     if (r.executed === true) {
       const work: StoreAiWork | null = call.name === "book_appointment" ? "booking_created" : call.name === "reschedule_booking" ? "booking_rescheduled"

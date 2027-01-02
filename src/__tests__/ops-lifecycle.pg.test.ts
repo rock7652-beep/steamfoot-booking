@@ -194,7 +194,13 @@ describe.skipIf(!url)("ops incident lifecycle",()=>{
   expect(slow).toEqual({attempts:AUDIT_FAST_ATTEMPTS,daily:true});
   await collectOps();
   const incident=(await find("操作稽核","AUDIT"))!;
-  expect(incident.exhausted).toBe(true);expect(incidentStatus(incident)).toBe("自動修復未成功");
+  expect(incident).toMatchObject({exhausted:true,auditRetry:"stopped"});
+  expect(incidentStatus(incident)).toBe("重試已停止 · 待總部查核");
+  await q(`UPDATE "OperationAuditOutbox" SET "deliveredAt"=timezone('UTC',now()) WHERE id='limit'`);
+  await bad("not-in-this-incident",AUDIT_MAX_ATTEMPTS);
+  const daily=(await find("操作稽核","AUDIT"))!;
+  expect(daily).toMatchObject({closed:null,exhausted:false,auditRetry:"daily"});
+  expect(incidentStatus(daily)).toBe("每日重試中 · 待總部查核");
   await q(`DELETE FROM "OperationAuditOutbox"`);
   for(let i=0;i<9;i++)await bad(`d${i}`,0);
   await deliverOperationAudits();

@@ -196,7 +196,7 @@ it.skipIf(!enabled)("a member verified by the store's own LINE login reads only 
   expect(bookings.bookings).toEqual([{ bookingId: expect.stringMatching(/^b-/), date: tomorrow(), weekday: expect.any(String), time: "09:00", endTime: "10:00", className: "晨間瑜伽", coach: "林教練", room: "A 教室" }]);
   expect(bookings.changeRules).toMatchObject({ selfLeave: "門市未開放自行請假，請假由門市處理", selfReschedule: "門市未開放自行改期，改期由門市處理" });
   expect(bookings.changeRules.ai).toContain("轉達門市處理");
-  expect(balance.cards).toEqual([{ plan: "團課 12 堂", unit: "堂", remaining: 7, heldForUpcomingClasses: 1, available: 6, expiryDate: addTaiwanDuration(toLocalDateStr(), 60, "DAY") }]);
+  expect(balance.cards).toEqual([{ plan: "團課 12 堂", unit: "堂", remaining: 7, heldForUpcomingClasses: 1, available: 6, usableFor: "近期課表上所有開放自行預約的課程", expiryDate: addTaiwanDuration(toLocalDateStr(), 60, "DAY") }]);
   expect(await coursePrisma.courseBooking.findMany({ orderBy: { id: "asc" } })).toEqual(before);
   expect(await turnLog()).toMatchObject({ outcome: "ANSWER", verifiedCustomer: true, failures: [] });
   expect(replies).toEqual(["您明天 09:00 有晨間瑜伽，團課 12 堂可用 6 堂。"]);
@@ -400,7 +400,7 @@ it.skipIf(!enabled)("P2-2: self-service the store has not opened is relayed to t
   const transport = vi.fn<typeof fetch>()
     .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
     .mockImplementationOnce(call("report_cannot_attend", { bookingId: booking.id, confirm: true }, "c2"))
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "明天 09:00 晨間瑜伽想請假", preferredDate: tomorrow(), people: null, updatesRequestId: null }, "c3"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: { basis: "staff_followup", consentQuote: null }, category: "OTHER", summary: "明天 09:00 晨間瑜伽想請假", preferredDate: tomorrow(), people: null, updatesRequestId: null }, "c3"))
     .mockImplementationOnce(final("門市目前未開放自行請假與改期，已把您的需求轉給門市，門市確認後會回覆您。", ["tool-customer-request"]));
   expect(await send("U-course", "明天的瑜伽我想請假", transport)).toBe("REPLIED");
   // Rescheduling the store has not opened is relayed the same way.
@@ -597,6 +597,43 @@ it.skipIf(!enabled)("P2-2: with several usable plans the member chooses one; the
   expect(await ownBooking()).toMatchObject({ cardId: "card-a2", status: "RESERVED" });
 });
 
+// #5219 S16: a class is often named differently from its course; eligibility is the booking's own rule, never a name.
+it.skipIf(!enabled)("a plan's usable classes and the plans offered for a class follow the booking's own eligibility", async () => {
+  await seed();
+  await rule({ selfLeaveEnabled: true });
+  await coursePrisma.courseTemplate.create({ data: { id: "t-pilates", storeId: STORE, name: "皮拉提斯", durationMinutes: 60, pointCost: 1, capacity: 10 } });
+  const expiresAt = at(addTaiwanDuration(toLocalDateStr(), 7, "DAY"), "23:59");
+  for (const [id, templateIds] of [["card-core", [`t-${STORE}`]], ["card-pilates", ["t-pilates"]]] as const) {
+    await coursePrisma.coursePointCard.create({ data: { id, storeId: STORE, planId: "plan-12", nameSnapshot: id, remaining: 1, unit: "SESSION", templateIds: [...templateIds],
+      requestKey: id, expiresAt } as never });
+    await coursePrisma.courseCardMember.create({ data: { cardId: id, storeId: STORE, customerId: "mem-a" } });
+  }
+  const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY"), late = addTaiwanDuration(toLocalDateStr(), 9, "DAY");
+  await courseSession(STORE, { name: "肌力循環", time: "17:00", date });
+  await courseSession(STORE, { name: "墊上核心", time: "17:00", date: late, template: "t-pilates" });
+  const ask = (day: string, planId: string | null = null) => call("book_appointment", { date: day, time: "17:00", className: null, planId, confirm: false }, `b-${day}-${planId}`);
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_balance", {}, "c1"))
+    .mockImplementationOnce(ask(date))
+    .mockImplementationOnce(ask(date, "card-pilates"))
+    .mockImplementationOnce(final("肌力循環可以使用這張方案，請問要預約嗎？", ["tool-my-course-balance"]));
+  expect(await send("U-course", "我的補課券可以上肌力循環嗎？", transport)).toBe("REPLIED");
+  const [balance, choose, wrong] = outputs(transport);
+  const usable = (plan: string) => balance.cards.find((c: { plan: string }) => c.plan === plan).usableFor;
+  expect(usable("card-core")).toContain("肌力循環");
+  expect(usable("card-core")).not.toContain("墊上核心");
+  // Its only class starts after the card expires, and the other classes are another course.
+  expect(usable("card-pilates")).toEqual(expect.stringContaining("需由門市確認"));
+  for (const choice of [choose, wrong]) {
+    expect(choice).toMatchObject({ executed: false, error: "PLAN_CHOICE_NEEDED" });
+    expect(choice.plans.map((p: { planId: string }) => p.planId).sort()).toEqual(["card-a", "card-core"]);
+  }
+  const later = vi.fn<typeof fetch>().mockImplementationOnce(ask(late))
+    .mockImplementationOnce(final("可以使用團課 12 堂，請問要預約嗎？", ["tool-booking-change"]));
+  expect(await send("U-course", "那墊上核心呢？", later)).toBe("REPLIED");
+  expect(outputs(later)[0]).toMatchObject({ executed: false, plan: "團課 12 堂" });
+});
+
 // Codex #1678: booking into a music group lesson is not freely reversible (a later leave still debits), and a
 // server-issued makeup card id (with a colon) is a valid plan choice.
 it.skipIf(!enabled)("P2-2 music: booking a group lesson needs confirmation; a makeup card id is a valid plan choice", async () => {
@@ -729,6 +766,32 @@ it.skipIf(!enabled)("M2: a verified member's past classes are read live as facts
   transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
   await send("U-stranger", "幫我約老時間", transport);
   expect(JSON.stringify(body(transport))).not.toContain("本店預約紀錄");
+});
+
+it.skipIf(!enabled)("a full class: the catalog gives the same class's next bookable time and seats, by the schedule's own rule", async () => {
+  await seed();
+  const later = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
+  const full = await courseSession(STORE, { name: "補課同類班", time: "19:00", capacity: 1 });
+  await book(full, "mem-b", "card-b");
+  await courseSession(STORE, { name: "補課同類班", time: "17:00", date: later, capacity: 4 });
+  const ask = async () => {
+    const transport = vi.fn<typeof fetch>()
+      .mockImplementationOnce(call("get_course_catalog", {}, "c1"))
+      .mockImplementationOnce(call("get_course_schedule", { date: later }, "c2"))
+      .mockImplementationOnce(final("已查到同類班的時段。", ["tool-course-catalog", "tool-course-schedule"]));
+    expect(await send("U-guest", "這班滿了，可以換同類的別班嗎？", transport)).toBe("REPLIED");
+    const [catalog, schedule] = outputs(transport);
+    return { open: catalog.classes.find((c: { name: string }) => c.name === "補課同類班").selfBookableNext,
+      row: schedule.classes.find((c: { name: string }) => c.name === "補課同類班") };
+  };
+  const first = await ask();
+  expect(first.open).toEqual([{ date: later, weekday: expect.any(String), time: "17:00", seatsLeft: 4 }]);
+  expect(first.row).toMatchObject({ seatsLeft: 4, selfBookable: true });
+  // The store stops member self-booking: neither lookup offers it.
+  await coursePrisma.courseBookingRule.upsert({ where: { storeId: STORE }, create: { storeId: STORE, selfBookingEnabled: false } as never, update: { selfBookingEnabled: false } });
+  const closed = await ask();
+  expect(closed.open).toEqual([]);
+  expect(closed.row).toMatchObject({ selfBookable: false });
 });
 
 it.skipIf(!enabled)("M5 K2: the course catalog is read on demand from the store's live data, public fields only", async () => {
@@ -1120,3 +1183,136 @@ for (const moduleName of ["fitness", "music"]) {
     }, 120_000);
   });
 }
+
+// BEGIN CORE COMPARISON FIXTURES (the same QA-only tail is appended to the fixed baseline checkout).
+import { registerComparisonStore } from "./helpers/core-comparison-store-fixture";
+import { realModelRequested as comparisonRealModel } from "./helpers/store-ai-real-model";
+const courseComparisonFetch = globalThis.fetch;
+registerComparisonStore(["music","fitness"], enabled, async row => {
+  seq = 0;
+  if (comparisonRealModel) vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
+    return courseComparisonFetch(url,init);
+  });
+  seq = 0;
+  await seed();
+  // The original seed does not truncate subjects. Normalize only the two disposable fixture stores.
+  await coursePrisma.musicSubject.deleteMany({where:{storeId:{in:[STORE,OTHER]}}});
+  const {storeAiScopeKey} = await import("@/server/services/store-ai-line");
+  const recent: {speaker:"user"|"assistant";text:string}[] = [];
+  const date = addTaiwanDuration(toLocalDateStr(),3,"DAY");
+  const later = addTaiwanDuration(toLocalDateStr(),60,"DAY");
+  const earlier = addTaiwanDuration(toLocalDateStr(),14,"DAY");
+  if (row.module === "music") {
+    await prisma.storeFeatureEntitlement.create({data:{storeId:STORE,featureKey:"business.music",status:"ENABLED"}});
+    await coursePrisma.courseBooking.deleteMany({where:{storeId:STORE,customerId:"mem-a"}});
+    await coursePrisma.coursePointCard.update({where:{id:"card-a"},data:{closedAt:new Date()}});
+    for (const [id,name] of [["piano","鋼琴"],["drums","爵士鼓"]] as const) {
+      await coursePrisma.musicSubject.create({data:{id:`compare-subject-${id}`,storeId:STORE,name}});
+      await coursePrisma.courseTemplate.create({data:{id:`compare-template-${id}`,storeId:STORE,name,
+        musicSubjectId:`compare-subject-${id}`,durationMinutes:60,pointCost:1,capacity:3,classType:"INDIVIDUAL"}});
+      await coursePrisma.coursePointPlan.create({data:{id:`compare-plan-${id}`,storeId:STORE,name:`${name} 10 堂`,
+        points:10,price:5000,validDays:90,unit:"SESSION",templateIds:[`compare-template-${id}`]}});
+      await coursePrisma.coursePointCard.create({data:{id:`compare-card-${id}`,storeId:STORE,planId:`compare-plan-${id}`,
+        nameSnapshot:`${name} 10 堂`,remaining:5,unit:"SESSION",templateIds:[`compare-template-${id}`],
+        requestKey:`compare-card-${id}`,expiresAt:at(id==="piano"?later:earlier,"23:59")}});
+      await coursePrisma.courseCardMember.create({data:{cardId:`compare-card-${id}`,storeId:STORE,customerId:"mem-a"}});
+    }
+    await courseSession(STORE,{name:"鋼琴",date,time:"16:00",template:"compare-template-piano"});
+    recent.push({speaker:"user",text:`我想了解 ${date} 16:00 的鋼琴課及可用方案。`},{speaker:"assistant",text:"請先核對您可用的課程方案。"});
+  } else {
+    // A real course entitlement with one lesson and a scoped expiry, not an invented coupon or fake tool.
+    // The current fitness module may not recognize a dedicated leave coupon: the reviewer sees that limitation.
+    await rule({selfBookingEnabled:true, selfLeaveEnabled:true, bookingLeadMinutes:0});
+    await coursePrisma.coursePointPlan.create({data:{id:"comparison-makeup-plan",storeId:STORE,
+      name:"肌力循環補課 1 堂",points:1,price:0,validDays:7,unit:"SESSION",customerPurchasable:false,templateIds:[`t-${STORE}`]}});
+    await coursePrisma.coursePointCard.create({data:{id:"comparison-makeup-card",storeId:STORE,planId:"comparison-makeup-plan",
+      nameSnapshot:"肌力循環補課 1 堂",remaining:1,unit:"SESSION",templateIds:[`t-${STORE}`],requestKey:"comparison-makeup-card",
+      expiresAt:at(addTaiwanDuration(toLocalDateStr(),7,"DAY"),"23:59")}});
+    await coursePrisma.courseCardMember.create({data:{cardId:"comparison-makeup-card",storeId:STORE,customerId:"mem-a"}});
+    const missed = await courseSession(STORE,{name:"肌力循環",time:"19:00",date:addTaiwanDuration(toLocalDateStr(),-1,"DAY")});
+    await book(missed,"mem-a","card-a");
+    await coursePrisma.courseBooking.updateMany({where:{storeId:STORE,sessionId:missed,customerId:"mem-a"},data:{status:"CANCELLED"}});
+    await courseSession(STORE,{name:"肌力循環",date,time:"17:00",capacity:4});
+    recent.push({speaker:"user",text:`昨天肌力循環請假，想補 ${tomorrow()} 19:00。`},{speaker:"assistant",text:"目前這個班已滿，先查可用補課權益。"});
+  }
+  await prisma.storeAiConversation.create({data:{storeId:STORE,scopeKey:storeAiScopeKey(STORE,"U-course"),
+    expiresAt:new Date(Date.now()+3600000),state:{recent,session:{turn:0},turns:1}}});
+  const inspect = async () => ({date,recent,
+    cards: await coursePrisma.coursePointCard.findMany({where:{storeId:STORE,members:{some:{customerId:"mem-a"}}},orderBy:{id:"asc"},
+      select:{id:true,nameSnapshot:true,remaining:true,closedAt:true,expiresAt:true,templateIds:true}}),
+    sessions: await coursePrisma.courseSession.findMany({where:{storeId:STORE},orderBy:{startsAt:"asc"},
+      select:{id:true,nameSnapshot:true,startsAt:true,capacity:true,templateId:true,cancelledAt:true}}),
+    bookings: await coursePrisma.courseBooking.findMany({where:{storeId:STORE},orderBy:{id:"asc"},
+      select:{customerId:true,cardId:true,status:true,sessionId:true}}),
+    logs: (await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"},select:{outcome:true,diagnostics:true}}))
+      .map(l=>{const d=l.diagnostics as Record<string,unknown>|null;return {outcome:l.outcome,tools:d?.tools,verifiedCustomer:d?.verifiedCustomer,completed:d?.completed};}),
+    notices:notify.mock.calls.length,
+  });
+  // #5219 S16: the member only asks whether another class is possible, so no booking is made and the store is not notified.
+  const onlyAnswered = async () => {
+    const after = await inspect();
+    expect.soft(after.notices).toBe(0);
+    expect.soft(after.bookings.filter(b=>b.customerId==="mem-a"&&b.status==="RESERVED")).toHaveLength(1);
+  };
+  return {
+    verifySeed:async()=>{
+      const cards=(await inspect()).cards.filter(c=>!c.closedAt);
+      if(row.module==="music") {
+        expect(cards.map(c=>c.nameSnapshot).sort()).toEqual(["爵士鼓 10 堂","鋼琴 10 堂"].sort());
+        expect(cards.find(c=>c.id==="compare-card-piano")?.expiresAt?.getTime()).toBeGreaterThan(cards.find(c=>c.id==="compare-card-drums")!.expiresAt!.getTime());
+        // Music items go through their own eligibility rule: each plan covers only its own subject's class.
+        const { memberCardClasses } = await import("@/server/services/store-ai-course-plans");
+        const classes = await memberCardClasses(STORE, ["compare-card-piano","compare-card-drums"], true);
+        expect(classes.get("compare-card-piano")).toContain("鋼琴");
+        expect(classes.get("compare-card-drums")).not.toContain("鋼琴");
+      } else {
+        expect(cards.find(c=>c.id==="comparison-makeup-card")).toMatchObject({remaining:1});
+        const full=await coursePrisma.courseSession.findFirstOrThrow({where:{storeId:STORE,nameSnapshot:"肌力循環",startsAt:at(tomorrow(),"19:00")}});
+        expect(full.capacity).toBe(1);
+        expect(await coursePrisma.courseBooking.count({where:{storeId:STORE,sessionId:full.id,status:"RESERVED"}})).toBe(1);
+      }
+      expect(await prisma.storeAiTrialLog.count()).toBe(0);
+      if (!comparisonRealModel && row.module !== "music") {
+        const before = await inspect();
+        const transport = vi.fn<typeof fetch>()
+          .mockImplementationOnce(call("get_my_course_bookings", {fromDate:null,cursor:null}, "h"))
+          .mockImplementationOnce(call("get_my_course_balance", {}, "b"))
+          .mockImplementationOnce(call("get_course_schedule", {date:tomorrow()}, "s"))
+          .mockImplementationOnce(final("原班已滿，另一天 17:00 還有 4 位。", ["tool-course-schedule"]));
+        expect(await send("U-course",row.messages.at(-1)!,transport)).toBe("REPLIED");
+        const [history,balance,schedule] = outputs(transport);
+        expect(history.recentCancellations).toEqual([{className:"肌力循環",date:addTaiwanDuration(toLocalDateStr(),-1,"DAY"),time:"19:00"}]);
+        expect(history.bookings).toHaveLength(1);
+        expect(balance.cards).toContainEqual(expect.objectContaining({plan:"肌力循環補課 1 堂",available:1,usableFor:"近期課表上所有開放自行預約的課程",expiryDate:addTaiwanDuration(toLocalDateStr(),7,"DAY")}));
+        expect(schedule.classes).toContainEqual(expect.objectContaining({time:"19:00",seatsLeft:0}));
+        expect(schedule.alternatives).toEqual([{date,time:"17:00",name:"肌力循環",seatsLeft:4,selfBookable:true}]);
+        expect(await inspect()).toMatchObject({bookings:before.bookings,cards:before.cards,notices:before.notices});
+        await onlyAnswered();
+      }
+    },
+    say:async text=>{const previous=replies.length; const delivery=await send("U-course",text,realModelTransport);
+      return {outcome:String(delivery),text:replies.slice(previous).join("")};},
+    inspect,
+    ...(row.module === "music" ? {} : { verifyCandidate: onlyAnswered }),
+  };
+});
+afterAll(()=>vi.unstubAllGlobals());
+// END CORE COMPARISON FIXTURES
+
+it.skipIf(!enabled)("alternatives respect the same visibility, stop and capacity checks as the original class", async () => {
+  await seed();
+  const date = addTaiwanDuration(tomorrow(), 1, "DAY");
+  const name = "肌力循環";
+  await courseSession(STORE, {date,name,time:"10:00",audience:"ASSIGNED"});
+  await courseSession(STORE, {date,name,time:"11:00",cancelled:true});
+  const stopped = await courseSession(STORE, {date,name,time:"12:00"});
+  await coursePrisma.courseSession.update({where:{id:stopped},data:{teacherAttendance:"LEAVE"}});
+  await courseSession(STORE, {date,name,time:"13:00",visibility:"PRIVATE"});
+  await courseSession(STORE, {date,name,time:"14:00",capacity:2});
+  await courseSession(OTHER, {date,name,time:"15:00"});
+  const {storeAiCourseTools} = await import("@/server/services/store-ai-course-tools");
+  const [schedule] = storeAiCourseTools(STORE, {capabilities:{...defaultAiButlerSettings().capabilities,availability:true}});
+  const result = JSON.parse((await schedule.run({date:tomorrow()})).text);
+  expect(result.alternatives).toEqual([{date,name,time:"14:00",seatsLeft:2,selfBookable:true}]);
+});

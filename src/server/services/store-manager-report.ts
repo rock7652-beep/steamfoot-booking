@@ -44,7 +44,7 @@ export type ReportRequestItem = { name: string; summary: string; status: "PENDIN
   progress?: { state: "DONE" | "PARTIAL"; text: string; money: boolean } };
 /** A customer whose last AI turn was not answered: who, and what they were after (from the tools the turn used; the log
  * keeps no message text). need is a fixed code, worded by unresolvedNeed. */
-export type ReportUnresolvedItem = { name: string | null; need: UnresolvedNeed; since?: string };
+export type ReportUnresolvedItem = { name: string | null; need: UnresolvedNeed; since?: string; channel?: "LINE" | "MSGR" };
 export type UnresolvedNeed = "support" | "booking" | "change" | "plan" | "relay" | "info" | "image" | "unknown";
 export type ReportPlanItem = { name: string; plan: string; total?: number; remaining: number; booked?: number; expiry: string;
   /** Store business days from today to the expiry (inclusive), by the store's business settings; null: unknown. */
@@ -80,7 +80,7 @@ export type StoreManagerReport = {
     unresolved?: { count: number; names: string[]; items?: ReportUnresolvedItem[] };
     /** M5 K5 知識缺口: gaps several customers met (merged by topic), and yesterday's replies that failed the fact
      * checks (reasoning) or whose lookups failed (tools). Absent when there is nothing worth the store's attention. */
-    knowledge?: { gaps: KnowledgeGapItem[]; reasoning: number; toolErrors: number } } | null;
+    knowledge?: { gaps: KnowledgeGapItem[]; reasoning: number; toolErrors: number; publicLookup?: { found: number; unavailable: number } } } | null;
   attention: string[];
   /** E3 顧客經營待關懷人數（與顧客經營頁同一判斷）。null: 讀取失敗；absent: 功能未開放或本模組不提供（美業）。 */
   carePending?: CarePendingSummary | null;
@@ -322,7 +322,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       WHERE r."storeId" = ${storeId} AND r.status = 'DONE' AND r.category <> ${MEMBER_LOGIN_REVIEW_CATEGORY} AND r."statusChangedAt" >= ${y.start} AND r."statusChangedAt" <= ${y.end}`.then((rows) => rows[0])),
     // A reply LINE did not deliver is not service the customer received (Codex P2).
     safe("ai", () => database.$queryRaw<{ turns: bigint | number; answered: bigint | number; undelivered: bigint | number; images: bigint | number;
-      reasoning: bigint | number; tool_errors: bigint | number }[]>`
+      reasoning: bigint | number; tool_errors: bigint | number; public_found: bigint | number; public_unavailable: bigint | number }[]>`
       SELECT COUNT(*) AS turns,
         -- M5 K5: a reply the fact checks rejected every time (the customer got the safe fallback), and turns with a failed lookup
         -- (an operation skipped because a person took over is a safety hold, not a failure; Codex #1706).
@@ -331,26 +331,29 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
         COUNT(*) FILTER (WHERE jsonb_typeof(diagnostics->'tools') = 'array'
           AND EXISTS (SELECT 1 FROM jsonb_array_elements(diagnostics->'tools') t WHERE t->>'ok' = 'false'
             AND COALESCE(t->>'held', 'false') <> 'true')) AS tool_errors,
-        COUNT(*) FILTER (WHERE outcome = 'ANSWER' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false') AS answered,
+        COUNT(*) FILTER (WHERE outcome = 'ANSWER' AND (diagnostics->>'delivered' = 'true' OR
+          (channel = 'LINE' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false'))) AS answered,
+        COUNT(*) FILTER (WHERE diagnostics->>'publicLookup' = 'found' AND outcome = 'ANSWER' AND diagnostics->>'delivered' = 'true') AS public_found,
+        COUNT(*) FILTER (WHERE diagnostics->>'publicLookup' IN ('not_found', 'unavailable') AND outcome = 'ANSWER' AND diagnostics->>'delivered' = 'true') AS public_unavailable,
         COUNT(*) FILTER (WHERE diagnostics->>'delivered' = 'false') AS undelivered,
         COUNT(*) FILTER (WHERE diagnostics->>'image' = 'true') AS images
-      FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${y.start} AND "createdAt" <= ${y.end}`.then((rows) => rows[0])),
+      FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel IN ('LINE', 'MSGR') AND "createdAt" >= ${y.start} AND "createdAt" <= ${y.end}`.then((rows) => rows[0])),
     // Completed store work is counted from the work itself (each tool's own success result).
     safe("ai-work", () => database.$queryRaw<{ work: string; total: bigint | number }[]>`
       SELECT c.key AS work, SUM(CASE WHEN jsonb_typeof(c.value) = 'number' THEN (c.value)::numeric ELSE 0 END) AS total
       FROM public."StoreAiTrialLog" l, jsonb_each(CASE WHEN jsonb_typeof(l.diagnostics->'completed') = 'object' THEN l.diagnostics->'completed' ELSE '{}'::jsonb END) c
-      WHERE l."storeId" = ${storeId} AND l.channel = 'LINE' AND l."createdAt" >= ${y.start} AND l."createdAt" <= ${y.end}
+      WHERE l."storeId" = ${storeId} AND l.channel IN ('LINE', 'MSGR') AND l."createdAt" >= ${y.start} AND l."createdAt" <= ${y.end}
       GROUP BY c.key`),
     // Customers whose conversation since the previous report ended on a turn the AI could not answer (a deliberate wait is not one), and who have no open request
     // (an open request is already a to-do). The log keeps no message text, so the report can only say who to look at.
-    safe("ai-unresolved", () => database.$queryRaw<{ requester: string; name: string | null; tools: unknown; image: boolean | null; at: Date }[]>`
-      SELECT t.requester, t.tools, t.image, t.at, (SELECT r."displayName" FROM public."StoreCustomerRequest" r WHERE r."storeId" = ${storeId} AND r."requesterKey" = t.requester
-          AND r."displayName" IS NOT NULL ORDER BY r."createdAt" DESC LIMIT 1) AS name
-      FROM (SELECT DISTINCT ON (diagnostics->>'requester') diagnostics->>'requester' AS requester, outcome, diagnostics->'tools' AS tools,
+    safe("ai-unresolved", () => database.$queryRaw<{ requester: string; channel: "LINE" | "MSGR"; name: string | null; tools: unknown; image: boolean | null; at: Date }[]>`
+      SELECT t.requester, t.channel, t.tools, t.image, t.at, (SELECT r."displayName" FROM public."StoreCustomerRequest" r WHERE r."storeId" = ${storeId} AND r."requesterKey" = t.requester
+          AND t.channel = 'LINE' AND r."displayName" IS NOT NULL ORDER BY r."createdAt" DESC LIMIT 1) AS name
+      FROM (SELECT DISTINCT ON (channel, diagnostics->>'requester') channel, diagnostics->>'requester' AS requester, outcome, diagnostics->'tools' AS tools,
           diagnostics ? 'image' OR diagnostics ? 'imageKind' AS image, "createdAt" AS at
-        FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${unresolvedSince} AND "createdAt" <= ${now}
+        FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel IN ('LINE', 'MSGR') AND "createdAt" >= ${unresolvedSince} AND "createdAt" <= ${now}
           AND diagnostics ? 'requester' AND outcome <> 'PENDING'
-        ORDER BY diagnostics->>'requester', "createdAt" DESC) t
+        ORDER BY channel, diagnostics->>'requester', "createdAt" DESC) t
       WHERE t.outcome NOT IN ('ANSWER', 'WAIT', 'HELD') AND NOT EXISTS (SELECT 1 FROM public."StoreCustomerRequest" o WHERE o."storeId" = ${storeId}
         AND o."requesterKey" = t.requester AND o.status IN ('PENDING', 'IN_PROGRESS'))
       ORDER BY t.at LIMIT 50`),
@@ -358,13 +361,30 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     // and topic with its latest time, so repeated turns never crowd out the window; the most recent first when bounded
     // (Codex #1706: an oldest-first limit could drop yesterday's occurrences, which the report needs).
     safe("ai-gaps", () => database.$queryRaw<GapRow[]>`
-      SELECT diagnostics->>'requester' AS requester, diagnostics->'gap'->>'kind' AS kind, diagnostics->'gap'->>'topic' AS topic, MAX("createdAt") AS at
-      FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${dayRange(addTaiwanDuration(yesterday, -6, "DAY")).start}
-        AND "createdAt" <= ${y.end} AND jsonb_typeof(diagnostics->'gap') = 'object'
-        AND diagnostics->'gap'->>'kind' IN ('knowledge', 'permission') AND COALESCE(diagnostics->'gap'->>'topic', '') <> ''
-        -- Only answers the customer actually received (Codex #1706): an undelivered or held draft is not a customer meeting the gap.
-        AND outcome = 'ANSWER' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false'
-      GROUP BY 1, 2, 3 ORDER BY MAX("createdAt") DESC LIMIT 500`),
+      WITH window_logs AS (
+        SELECT channel, diagnostics, "createdAt" FROM public."StoreAiTrialLog"
+        WHERE "storeId" = ${storeId} AND channel IN ('LINE', 'MSGR')
+          AND "createdAt" >= ${dayRange(addTaiwanDuration(yesterday, -6, "DAY")).start}
+          AND "createdAt" <= ${y.end} AND outcome = 'ANSWER'
+          AND (diagnostics->>'delivered' = 'true' OR
+            (channel = 'LINE' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false'))
+      ), gaps AS (
+        SELECT CASE WHEN NULLIF(diagnostics->>'requester', '') IS NOT NULL THEN channel || ':' || (diagnostics->>'requester') END AS requester,
+          diagnostics->'gap'->>'kind' AS kind, diagnostics->'gap'->>'topic' AS topic, MAX("createdAt") AS at,
+          (array_agg(diagnostics->'knowledgeNoteRevisions' ORDER BY "createdAt" DESC))[1] AS "noteRevisions"
+        FROM window_logs WHERE jsonb_typeof(diagnostics->'gap') = 'object'
+          AND diagnostics->'gap'->>'kind' IN ('knowledge', 'permission') AND COALESCE(diagnostics->'gap'->>'topic', '') <> ''
+        GROUP BY 1, 2, 3 ORDER BY MAX("createdAt") DESC LIMIT 500
+      ), uses AS (
+        SELECT channel || ':' || (diagnostics->>'requester') AS requester, 'adopted' AS kind, n.key AS topic,
+          MAX("createdAt") AS at, jsonb_build_object(n.key, n.value) AS "noteRevisions"
+        FROM window_logs CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(diagnostics->'knowledgeNoteUse') = 'object'
+          THEN diagnostics->'knowledgeNoteUse' ELSE '{}'::jsonb END) AS n
+        WHERE "createdAt" >= ${y.start} AND diagnostics->>'delivered' = 'true'
+          AND NULLIF(diagnostics->>'requester', '') IS NOT NULL AND n.key LIKE 'note-%'
+        GROUP BY 1, 2, 3, n.value ORDER BY MAX("createdAt") DESC LIMIT 500
+      )
+      SELECT * FROM gaps UNION ALL SELECT * FROM uses`),
   ]);
   const completed: Partial<Record<StoreAiWork, number>> = {};
   for (const row of completedRows ?? [])
@@ -379,10 +399,14 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   const names = (unresolved ?? []).map((u) => u.name).filter((n): n is string => !!n);
   // A gap is checked against the store's own data before it is reported (優先從既有後台尋找答案): built only when there is
   // a gap worth showing, from the same knowledge the AI reads.
-  const gaps = gapRows?.length && knowledgeGapItems(gapRows, y.start, []).length
+  const gaps = gapRows?.length && (knowledgeGapItems(gapRows, y.start, []).length ||
+    (gapRows.some(row => row.kind === "adopted") && gapRows.some(row => row.kind === "knowledge")))
     ? knowledgeGapItems(gapRows, y.start, await safe("ai-gap-knowledge", () => storeKnowledgeSources(storeId, reportModule, database)) ?? []) : [];
   const reasoning = num(ai?.reasoning), toolErrors = num(ai?.tool_errors);
-  const knowledge = gaps.length || reasoning >= REPORT_ERROR_MIN || toolErrors >= REPORT_ERROR_MIN ? { gaps, reasoning, toolErrors } : null;
+  const publicFound = num(ai?.public_found), publicUnavailable = num(ai?.public_unavailable);
+  const publicLookup = publicFound || publicUnavailable ? { found: publicFound, unavailable: publicUnavailable } : null;
+  const knowledge = gaps.length || reasoning >= REPORT_ERROR_MIN || toolErrors >= REPORT_ERROR_MIN || publicLookup
+    ? { gaps, reasoning, toolErrors, ...(publicLookup ? { publicLookup } : {}) } : null;
   const report: StoreManagerReport = {
     module: reportModule,
     yesterday: { date: yesterday, revenue: metrics.revenue, visits: metrics.visits, day: metrics.day },
@@ -398,7 +422,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     expiringPlans: metrics.expiringPlans,
     ai: ai && completedRows ? { turns: num(ai.turns), answered: num(ai.answered), undelivered: num(ai.undelivered), images: num(ai.images), completed,
       unresolved: { count: unresolved?.length ?? 0, names: [...new Set(names)],
-        items: (unresolved ?? []).map((u) => ({ name: u.name, need: unresolvedNeedOf(u.tools, u.image), since: u.at.toISOString() })) },
+        items: (unresolved ?? []).map((u) => ({ name: u.name, need: unresolvedNeedOf(u.tools, u.image), since: u.at.toISOString(), ...(u.channel === "MSGR" ? { channel: u.channel } : {}) })) },
       ...(knowledge ? { knowledge } : {}) } : null,
     attention: [],
     ...(todo ? { todo } : {}),
@@ -470,12 +494,19 @@ function knowledgeLines(k: NonNullable<NonNullable<StoreManagerReport["ai"]>["kn
   const lines: string[] = [];
   for (const g of k.gaps) {
     // A topic is the AI's words for what customers asked: one about their health is not named on LINE.
-    const topic = `「${HEALTH_TERMS.test(g.topic) ? "身體狀況相關問題" : oneLine(g.topic)}」近 7 天 ${g.customers} 位顧客`;
+    const topic = `「${HEALTH_TERMS.test(g.topic) ? "身體狀況相關問題" : oneLine(g.topic)}」近 7 天 ${g.customers} ${g.includesMessenger ? "位通路聯絡人（不跨通路合併）" : "位顧客"}`;
     if (g.kind === "knowledge") lines.push(`・知識不足｜${topic}問到，AI 沒有資料`,
       `${NEXT_STEP}若有規則，在 AI 數位管家設定的「門市知識」補充；已有設定頁的資料請改原設定頁`);
+    else if (g.kind === "updated") lines.push(`・知識已更新｜${topic}曾問到，「${oneLine(g.source ?? "門市資料")}」已有新版`,
+      `${NEXT_STEP}${g.adopted ? `新版資料已被 ${g.adopted} 位通路聯絡人的後續回覆引用` : "AI 已可讀取新版資料；觀察後續回覆"}，尚未確認缺口已解決`);
     else if (g.kind === "found") lines.push(`・後台已有｜${topic}問到，「${oneLine(g.source ?? "門市資料")}」已有相關資料，AI 未答完整`,
-      `${NEXT_STEP}不需補填；已列入 AI 改善，內容不清楚時可在原設定頁補充說明`);
+      `${NEXT_STEP}${g.adopted ? `新版資料已被 ${g.adopted} 位通路聯絡人的後續回覆引用，尚未確認缺口已解決；` : ""}不需補填；已列入 AI 改善，內容不清楚時可在原設定頁補充說明`);
     else lines.push(`・權限限制｜${topic}想請 AI 協助，AI 工作權限未開放`, `${NEXT_STEP}需要時在 AI 數位管家設定的「工作權限」開啟`);
+  }
+  if (k.publicLookup) {
+    const { found, unavailable } = k.publicLookup;
+    if (found) lines.push(`・公開資訊｜${found} 輪查得有來源的資料並完成客服回覆（不等於問題已解決）`);
+    if (unavailable) lines.push(`・公開資訊｜${unavailable} 輪查詢未取得可用結果`, `${NEXT_STEP}反覆發生時，優先補充門市核實的交通或周邊資訊`);
   }
   if (k.reasoning >= REPORT_ERROR_MIN) lines.push(`・推理錯誤｜今日 ${k.reasoning} 輪回覆未通過金額、連結或操作核對，已改送保守回覆`,
     `${NEXT_STEP}不需處理；已列入 AI 改善`);
@@ -759,7 +790,9 @@ function priorityItems(r: StoreManagerReport, view: ReportView, withTodo: boolea
     const handedOff = (unresolved.items ?? []).length - listed.length;
     for (const u of listed.slice(0, LIST_FULL)) {
       const [need, next] = UNRESOLVED_NEEDS[u.need] ?? UNRESOLVED_NEEDS.unknown;
-      items.push({ label: "AI 未完整回答", line: `・${u.name ? oneLine(u.name) : "未建檔 LINE 顧客"}｜${need}，AI 未完整回答`, next,
+      const messenger = u.channel === "MSGR";
+      items.push({ label: "AI 未完整回答", line: `・${u.name ? oneLine(u.name) : messenger ? "未建檔 Messenger 顧客" : "未建檔 LINE 顧客"}｜${need}，AI 未完整回答`,
+        next: messenger ? next.replace("LINE 對話", "Messenger 對話") : next,
         stale: false, urgency: 6, since: time(u.since) });
     }
     const shown = Math.min(listed.length, LIST_FULL);

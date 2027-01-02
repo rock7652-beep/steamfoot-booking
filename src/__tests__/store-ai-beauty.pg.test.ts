@@ -870,3 +870,70 @@ for (const moduleName of ["beauty"]) {
     }, 120_000);
   });
 }
+
+// BEGIN CORE COMPARISON FIXTURES (the same QA-only tail is appended to the fixed baseline checkout).
+import { registerComparisonStore } from "./helpers/core-comparison-store-fixture";
+import { realModelRequested as comparisonRealModel } from "./helpers/store-ai-real-model";
+const beautyComparisonFetch = globalThis.fetch;
+registerComparisonStore(["beauty"], enabled, async row => {
+  seq=0;
+  if(comparisonRealModel) vi.stubGlobal("fetch",async(url:RequestInfo|URL,init?:RequestInit)=>{
+    if(String(url)!=="https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
+    return beautyComparisonFetch(url,init);
+  });
+  await seed();
+  const {storeAiScopeKey}=await import("@/server/services/store-ai-line");
+  const date=tomorrow();
+  await appointment(STORE,{customerId:"mem-a",person:"合成顧客",date:addTaiwanDuration(toLocalDateStr(),-1,"DAY"),
+    time:"11:00",status:"COMPLETED",technicianId:`tech-amy-${STORE}`});
+  const recent=[{speaker:"user",text:`我想做上次的深層保濕臉部，${date} 11:00 或 13:00 有空嗎？`},
+    {speaker:"assistant",text:"我會幫您核對上次的美容師及兩個時段。"}];
+  await prisma.storeAiConversation.create({data:{storeId:STORE,scopeKey:storeAiScopeKey(STORE,"U-beauty"),
+    expiresAt:new Date(Date.now()+3600000),state:{recent,session:{turn:0},turns:1}}});
+  const inspect=async()=>({date,recent,
+    appointments:await beautyPrisma.beautyAppointment.findMany({where:{storeId:STORE},orderBy:{id:"asc"},
+      select:{id:true,customerId:true,serviceName:true,technicianId:true,startsAt:true,status:true}}),
+    logged:(await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"},select:{outcome:true,diagnostics:true}}))
+      .map(l=>{const d=l.diagnostics as Record<string,unknown>|null;return {outcome:l.outcome,verifiedCustomer:d?.verifiedCustomer,tools:d?.tools,completed:d?.completed};}),
+    notices:notify.mock.calls.length,
+  });
+  return {
+    verifySeed:async()=>{
+      expect(await beautyPrisma.beautyAppointment.count({where:{storeId:STORE,customerId:"mem-a",technicianId:`tech-amy-${STORE}`,status:"COMPLETED"}})).toBe(1);
+      expect(await beautyPrisma.beautyAppointment.count({where:{storeId:STORE,technicianId:`tech-amy-${STORE}`,startsAt:at(date,"11:00"),status:"RESERVED"}})).toBe(1);
+      expect(await beautyPrisma.beautyAppointment.count({where:{storeId:STORE,technicianId:`tech-amy-${STORE}`,startsAt:at(date,"13:00"),status:"RESERVED"}})).toBe(0);
+      expect(await prisma.storeAiTrialLog.count()).toBe(0);
+      if (!comparisonRealModel) {
+        const before = await inspect();
+        const transport = vi.fn<typeof fetch>()
+          .mockImplementationOnce(call("get_beauty_available_times", {date,serviceName:"深層保濕臉部",technicianName:null,addOnNames:null,firstTrial:false}, "t"))
+          .mockImplementationOnce(final("上次服務的 Amy 在 13:00 有空，11:00 沒有。", ["tool-beauty-times"]));
+        expect(await send("U-beauty",row.messages.at(-1)!,transport)).toBe("REPLIED");
+        const [times] = outputs(transport);
+        expect(times.technician).toBe("不指定");
+        expect(times.lastService.technician).toBe("Amy");
+        expect(times.lastService.availableTimes).toContain("13:00");
+        expect(times.lastService.availableTimes).not.toContain("11:00");
+        expect(await inspect()).toMatchObject({appointments:before.appointments,notices:before.notices});
+      }
+    },
+    say:async text=>{const before=replies.length;const outcome=await send("U-beauty",text,realModelTransport);
+      return {outcome:String(outcome),text:replies.slice(before).join("")};},
+    inspect,
+  };
+});
+afterAll(()=>vi.unstubAllGlobals());
+// END CORE COMPARISON FIXTURES
+
+it.skipIf(!enabled)("availability without own-bookings access never includes previous service history", async () => {
+  await seed();
+  await appointment(STORE,{customerId:"mem-a",person:"合成顧客",date:addTaiwanDuration(toLocalDateStr(),-1,"DAY"),
+    time:"11:00",status:"COMPLETED"});
+  const {storeAiBeautyCustomerTools} = await import("@/server/services/store-ai-beauty-tools");
+  const tools = storeAiBeautyCustomerTools({storeId:STORE,customer:{customerId:"mem-a",userId:"mem-u",name:"合成顧客"},
+    settings:{capabilities:{...defaultAiButlerSettings().capabilities,availability:true,own_bookings:false}}});
+  const query = tools.find(t=>t.name==="get_beauty_available_times")!;
+  const times = JSON.parse((await query.run({date:tomorrow(),serviceName:"深層保濕臉部",technicianName:null})).text);
+  expect(times.availableTimes).toContain("13:00");
+  expect(times).not.toHaveProperty("lastService");
+});

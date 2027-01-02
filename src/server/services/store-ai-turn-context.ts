@@ -6,21 +6,13 @@ export function storeTurnContext(
   choosingSlot: boolean,
 ) {
   const has = (id: string) => sources.some(s => s.id === id);
-  if (has("conversation-context")) return "先核對本輪引用與未回覆事項，引用缺失勿套用舊問題。";
-  if (choosingSlot) return "待顧客選改期時段，仍須確認。";
-  if (has("store-manual-replies")) return "有店長原文，按時間比對提議與顧客回覆。意願不代表已辦理。";
-  if (has("store-delivered-replies")) return "先核對門市已送出的訊息，有待辦才接續。";
+  if (has("conversation-context")) return "有引用或未回覆事項，依可見原文核對。";
+  if (choosingSlot) return "有待選改期時段，仍須確認。";
+  if (has("store-manual-replies")) return "有店長原文，按時間理解提議與回覆。";
+  if (has("store-delivered-replies")) return "有門市已送出的訊息。";
   const last = recent.at(-1);
-  if (!last && sources.length) return "先核對可見來源，沒有新需求勿查個資。";
-  if (!last) return "無前文。單純婉拒邀約不代表取消預約，勿查個資，wait。";
-  if (last.speaker !== "assistant") return "前輪是顧客補充，合看未答需求。";
-  // Identify the requested field from the previous assistant turn only.
-  // The model still decides whether the customer is supplying it or changing topic.
-  const tail = last.text.slice(-180);
-  const requests = /(?:請問|請提供|請告訴|告訴我|想確認|方便提供|請回覆|請選擇|[?？])/u;
-  if (!requests.test(tail)) return "前輪是你回覆顧客，核對有無未完需求。";
-  if (/(?:人數|幾位|幾人|多少人)/u.test(tail)) return "你剛詢問人數。補人數時接續原需求並回覆，若為活動意願只轉達，不查預約。";
-  return "你上輪有提問。顧客補資料時接續處理並回覆。";
+  if (!last) return sources.length ? "無最近對話，另有可見來源。" : "無最近對話。";
+  return last.speaker === "user" ? "前輪顧客尚未收到 AI 回覆。" : "前輪是 AI 回覆。";
 }
 
 // A complete party-size field can narrow tools but never grants an operation.
@@ -52,7 +44,11 @@ export const activityEvidenceSchema = {
 export function allowActivityRelay(open: readonly ActivityNeed[], category: string, update: string | null,
   evidence: unknown, message: string, quote: string, date: string | null, summary: string, people?: number | null) {
   const target = open.find(r => r.id === update);
-  if (category !== "EVENT_SIGNUP" && target?.category !== "EVENT_SIGNUP") return true;
+  if (category !== "EVENT_SIGNUP" && target?.category !== "EVENT_SIGNUP") {
+    // With an open signup, changing the relay category cannot turn a question or unclear reply into a write.
+    const intent = (evidence as { intent?: string } | null)?.intent;
+    return intent === undefined || intent === "other";
+  }
   if (update && (!target || target.category !== category)) return false;
   // Only a single, already quantified signup can receive a count-only amendment.
   // Verify the structured count against a literal quantity and pin the entire prior summary.
@@ -87,3 +83,7 @@ export function allowActivityRelay(open: readonly ActivityNeed[], category: stri
     });
   });
 }
+
+/** The record a reply leaves for the next turn, from the tools that really ran. */
+export const trialSlotRecord = (lookups: string[] | undefined): { checkedSlots?: true } =>
+  lookups?.includes("get_available_slots") ? { checkedSlots: true } : {};
