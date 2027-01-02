@@ -1,7 +1,7 @@
 import { getConfiguredStoreLine } from "./store-line-config";
 import { resolveLoginAcceptanceLiffId } from "./liff/member-login-acceptance-preview";
 import { cache } from "react";
-import { STORE_LOCATION_DEFAULTS } from "@/lib/store-location-defaults";
+import { resolveStoreAddress, STORE_LOCATION_DEFAULTS } from "@/lib/store-location-defaults";
 import { AppError } from "@/lib/errors";
 import {
   contactStoreUrl as FALLBACK_CONTACT_URL,
@@ -249,7 +249,7 @@ export const resolveStorePresentation = cache(
     // Legacy constants belong to zhubei only, never to another tenant.
     const isZhubei = store.slug === "zhubei";
     const defaults = STORE_LOCATION_DEFAULTS[store.slug];
-    const address = emptyToNull(cfg?.address) ?? defaults?.address ?? (isZhubei ? FALLBACK_STORE_ADDRESS : "");
+    const address = resolveStoreAddress(store.slug, cfg?.address);
     const configuredMapUrl = emptyToNull(cfg?.mapUrl);
     const mapUrl = configuredMapUrl ?? (defaults && address === defaults.address ? defaults.mapUrl : null) ?? (address
       ? (isZhubei && address === FALLBACK_STORE_ADDRESS

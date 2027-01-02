@@ -28,9 +28,19 @@ it("sends the customer to a map of parking near this store's own address only", 
 
 it.each([["no such store", null], ["no settings", { shopConfig: null }], ["blank address", { shopConfig: { address: "  " } }]])("says so plainly with %s", async (_name, store) => {
   m.store.mockResolvedValue(store);
-  const response = await visit("taichung");
+  const response = await visit("new-store");
   expect(response.status).toBe(404);
   expect(response.headers.get("location")).toBeNull();
+});
+
+it.each([["taichung", "台中市梧棲區大智路二段239號"], ["hsinchu", "新竹市東區建中路120號"]])("uses the address %s already shows customers when its setting is empty, and its own setting first", async (slug, address) => {
+  const target = async () => new URL((await visit(slug)).headers.get("location")!).searchParams.get("query");
+  for (const shopConfig of [null, { address: null }, { address: " " }]) {
+    m.store.mockResolvedValue({ shopConfig });
+    expect(await target()).toBe(`${address} 附近停車場`);
+  }
+  m.store.mockResolvedValue({ shopConfig: { address: "新地址1號" } });
+  expect(await target()).toBe("新地址1號 附近停車場");
 });
 
 it("reads no store without a store path, and builds no link without an address", async () => {

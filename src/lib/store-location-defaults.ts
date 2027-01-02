@@ -1,3 +1,5 @@
+import { storeAddress as ZHUBEI_ADDRESS } from "@/lib/liff/messages";
+
 // Previously verified store locations from the public trial booking page.
 export const STORE_LOCATION_DEFAULTS: Record<
   string,
@@ -13,3 +15,8 @@ export const STORE_LOCATION_DEFAULTS: Record<
   },
 };
 
+/** The address every customer page shows: the store's own setting first, then its verified default. Never another store's. */
+export function resolveStoreAddress(slug: string, configured: string | null | undefined): string {
+  if (configured?.trim()) return configured;
+  return STORE_LOCATION_DEFAULTS[slug]?.address ?? (slug === "zhubei" ? ZHUBEI_ADDRESS : "");
+}

@@ -326,6 +326,11 @@ it("answers parking with the store's own map link, adds no tool, and rejects a l
     transport: reply(answer("附近停車場每小時 30 元。", { sourceIds: ["parking"] })) });
   expect(invented.text).not.toContain("30 元");
 
+  // Taichung's address lives in the verified defaults, not its settings (2027-01-02, found live).
+  const taichung = reply(answer("好"));
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近可停車嗎", recent: [], database: fakeDb({ slug: "taichung", address: "" }).db, env, transport: taichung });
+  expect(String(taichung.mock.calls[0][1]?.body)).toContain("https://www.example.test/s/taichung/parking");
+
   // Without an address there is nothing to map, so no link is offered.
   const none = reply(answer("請直接詢問門市。"));
   await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近可停車嗎", recent: [], database: fakeDb({ slug: "test-store", address: " " }).db, env, transport: none });

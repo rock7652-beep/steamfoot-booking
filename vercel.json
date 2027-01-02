@@ -287,7 +287,8 @@
       "fix/brand-ai-public-launch": false,
       "codex/acceptance-framework-mvp": false,
       "fix/calendar-coach-qualification-read-20261231": false,
-      "claude/parking-map-link-1798870197": false
+      "claude/parking-map-link-1798870197": false,
+      "claude/parking-address-fallback-1798873592": false
     }
   }
 }
