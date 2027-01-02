@@ -13,9 +13,10 @@ async function run(request: Request) {
   }
   try {
     const notifications = await retrySessionBalanceNotifications();
-    const { retryQueuedLineQuotaEmails } = await import("@/server/services/line-quota-monitor");
+    const { notifyMissedNextDayReminders, retryQueuedLineQuotaEmails } = await import("@/server/services/line-quota-monitor");
+    const missedReminders = await notifyMissedNextDayReminders();
     const emailRetries = await retryQueuedLineQuotaEmails();
-    return Response.json({ ...notifications, emailRetries });
+    return Response.json({ ...notifications, missedReminders, emailRetries });
   } catch {
     console.error("[SessionBalanceNotification] retry run failed");
     return Response.json({ error: "Retry failed" }, { status: 500 });
