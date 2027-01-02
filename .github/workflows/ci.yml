@@ -412,8 +412,8 @@ jobs:
         env:
           BOOKING_CONCURRENCY_TEST_DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
         run: |
-          npx vitest run --config vitest.pg.config.ts src/__tests__/ops-lifecycle.pg.test.ts --reporter=default --reporter=json --outputFile=ops-pg-results.json
-          node -e 'const r=require("./ops-pg-results.json"); if (!r.success || r.numPassedTests < 13 || r.numPendingTests) process.exit(1)'
+          npx vitest run --config vitest.pg.config.ts src/__tests__/ops-lifecycle.pg.test.ts src/__tests__/feature-expiry.pg.test.ts --reporter=default --reporter=json --outputFile=ops-pg-results.json
+          node -e 'const r=require("./ops-pg-results.json"); if (!r.success || r.numPassedTests < 28 || r.numPendingTests) process.exit(1)'
       - name: Plan makeup projections with one pooled connection
         env:
           STEAM_MAKEUP_DISPLAY_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/postgres

@@ -203,6 +203,9 @@ export async function collectOps(){
      AND m.status='SENT' WHERE p.code='FAILED' AND p.source='體驗關懷'
    UNION ALL SELECT p.source,p.code,p.tenant,coalesce(r."finishedAt",r."startedAt"),p.ref,'task' FROM pending p JOIN "CronRunLog" r ON r."jobName"='reminders'
      AND r."startedAt">=${since} AND r.status='OK' AND r.summary->>'retryOf'=p.ref WHERE p.source='排程 · reminders' AND p.code='RUN'
+   -- A feature-expiry notice retries in its own row.
+   UNION ALL SELECT p.source,p.code,p.tenant,coalesce(r."finishedAt",r."startedAt"),p.ref,'task' FROM pending p JOIN "CronRunLog" r ON r.id=p.ref
+     AND r.status='OK' WHERE p.source='排程 · feature-expiry-notice' AND p.code='RUN'
    -- The same operation ran again. Another store, channel or job never counts.
    UNION ALL SELECT '排程 · '||"jobName",c.code,'',"startedAt",CASE WHEN id LIKE 'beat:%' THEN id||'@'||to_char("startedAt",'YYYYMMDDHH24') ELSE id END,'path'
      FROM "CronRunLog" CROSS JOIN (VALUES ('RUN'),('LATE')) c(code) WHERE "startedAt">=${since} AND (status='OK' OR (c.code='LATE' AND status='OK_EMPTY'))
