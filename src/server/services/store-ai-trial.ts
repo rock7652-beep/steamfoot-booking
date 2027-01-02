@@ -363,7 +363,7 @@ export async function runStoreAiTrial(input: {
   // With the member's habits in context, a booking time the member never said is confirmed with them first (M2).
   const previousReply = recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "";
   const usable = verified && aiModule === "steamfoot" ? offeredWithoutHeldReschedule(offered, message, previousReply)
-    : verified && course ? guardStoreAiCourseRelay(offered) : offered;
+    : verified && course ? guardStoreAiCourseRelay(offered, verified.session) : offered;
   const tools = usable.map((tool) => {
     const guarded = verified && aiModule === "steamfoot" ? guardStoreAiRescheduleChoice(tool, verified.session, message, previousReply) : tool;
     return habits ? storeAiHabitBookingGuard(guarded, { previousReply,

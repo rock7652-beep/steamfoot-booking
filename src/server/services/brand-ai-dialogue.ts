@@ -442,7 +442,7 @@ export function parseBrandDialogue(
     if (!completed) continue;
     const prefix = clause.slice(0, completed.index);
     const negations = prefix.match(/不代表|不表示|沒有|不是|並非|無法|不能/gu) ?? [];
-    if (!(negations.length === 1 && /(?:不代表|不表示|沒有|無法宣稱|不能宣稱)\s*$/u.test(prefix)))
+    if (!(negations.length === 1 && /(?:不代表|不表示|沒有|無法宣稱|不能宣稱)(?:目前|現在)?\s*$/u.test(prefix)))
       throw Error("UNAVAILABLE_SERVICE_PROMISE");
   }
   const serviceSentences = text.split(/[。！？\n]/u);
