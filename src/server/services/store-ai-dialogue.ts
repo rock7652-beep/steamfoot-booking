@@ -6,7 +6,7 @@ import { AI_CUSTOMER_REPLY_CHARS, AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { parseStoreAiToolResult, storeAiToolFact } from "./store-ai-tool-facts";
-import { publicLocationLinks, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL } from "./store-ai-public-lookup";
+import { publicLocationLinks, publicLocationReply, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL } from "./store-ai-public-lookup";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
 import { claimsBacked, claimTotals, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, onDay, parseOperations, recordEvidence, totalsBacked, type Evidence, type OperationIntent } from "./store-customer-request-operations";
@@ -203,6 +203,12 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
 // The whole link as written, Unicode included (a Unicode hostname is still a link that must be approved).
 const URL = /https?:\/\/[^\s)）」』]+/g;
+// Layout only: a bullet or list number that starts a line, and a [n] pointing at a listed source.
+const LIST_MARKER = /^[ \t]*(?:[-*•・][ \t]*|\d{1,2}[.)、](?!\d)[ \t]*)/gmu;
+const SOURCE_REF = /\[(\d{1,2})\]/g;
+/** One statement without list layout, source references or the provider's trailing (domain) tag; the words stay as written. */
+const withoutLayout = (line: string) => line.replace(LIST_MARKER, "").replace(SOURCE_REF, "")
+  .replace(/[（(][a-z0-9-]+(?:\.[a-z0-9-]+)+[)）]/gi, "").trim();
 
 /**
  * A link is approved when it appears in the corpus as written, or when it is an approved link followed directly by
@@ -465,7 +471,7 @@ export function parseStoreDialogue(
   const lookup = publicResult?.status === "found" && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? publicResult : null;
   // External figures never enter the store price list or contribute to its totals.
   // A quoted rate must preserve its entire independently sourced statement, including subject and unit.
-  const citedStatements = new Set(lookup?.summary.split(/[。！？\n]/u).map(line => line.trim()));
+  const citedStatements = new Set(lookup?.summary.split(/[。！？\n]/u).map(withoutLayout));
   const approvedAmounts = amounts(corpus);
   const customerAmounts = amounts(customerStatements);
   const budgets = customerBudgets(customerStatements);
@@ -490,7 +496,7 @@ export function parseStoreDialogue(
     if (budgets.has(amount) && (BUDGET_BEFORE.test(before) || BUDGET_AFTER.test(after)
       || (LIMIT_AFTER.test(after) && !/[價費]/.test(before)))) continue;
     const line = text.slice(0,at).split(/[。！？\n]/u).pop()! + text.slice(at).split(/[。！？\n]/u)[0];
-    if (citedStatements.has(line.trim()) && !/本店|店內|我們|體驗|方案|課程|會員/.test(line)
+    if (citedStatements.has(withoutLayout(line)) && !/本店|店內|我們|體驗|方案|課程|會員/.test(line)
         && /[\p{L}]{2}/u.test(line.slice(0, line.indexOf(match[0])))) continue;
     throw Error("UNAPPROVED_PRICE");
   }
@@ -532,7 +538,10 @@ export function parseStoreDialogue(
   if (publicResult?.status === "found" && publicResult.specificPlaceUnverified &&
       !/(?:未|無法|不能|尚無|沒有|查不到|查無).{0,10}(?:確認|核實|核對|查到|資料|費率|收費|資訊)/u.test(text)) throw Error("INVALID_TEXT");
   if (publicResult?.status === "found") {
-    const numeric = (v: string) => v.normalize("NFKC").replace(URL, "").match(/\d+(?:[.,:]\d+)*/g) ?? [];
+    // List numbers and references to the sources listed below the reply are layout, not claimed figures.
+    const sourceCount = lookup?.citations.length ?? 0;
+    const numeric = (v: string) => v.normalize("NFKC").replace(URL, "").replace(LIST_MARKER, "")
+      .replace(SOURCE_REF, (ref, n) => Number(n) >= 1 && Number(n) <= sourceCount ? "" : ref).match(/\d+(?:[.,:]\d+)*/g) ?? [];
     const knownNumbers = new Set([...numeric(lookup?.summary ?? ""), ...numeric(corpus)]);
     for (const n of numeric(text)) if (!knownNumbers.has(n) && !totals.has(n)) throw Error("INVALID_TEXT");
   }
@@ -611,6 +620,7 @@ export function storeDialogueDomain(
             ...(location.partial ? { partial: true } : {}),
             ...(location.specificPlaceUnverified ? { specificPlaceUnverified: true } : {}),
             sourcesAttachedBySystem: true,
+            quoting: "費率、金額整句照抄 summary，不改寫、不合併；未列的數字不寫。",
             externalEvidence: (location.blocks ?? [location]).map(({summary, citations}) => ({
               summary, sourceRefs: citations.map(({url}) => sourceRefs.get(url)),
             })),
@@ -687,9 +697,10 @@ export function storeDialogueDomain(
   const fallbackText = (partial: string[] = []) => {
     const facts = [...new Set([...captured.verified ?? [], ...partial])];
     const external = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL && readPublicLocationResult(c.text).status === "found");
+    // No validated answer exists here: give the customer the sourced findings themselves, not bare links.
     // Never present a second answer or lose an operation receipt on validation failure.
     if (external && !facts.length && captured.calls.every(c => c.name === STORE_PUBLIC_LOOKUP_TOOL))
-      return publicLocationLinks(readPublicLocationResult(external.text), "");
+      return publicLocationReply(readPublicLocationResult(external.text)) ?? "";
     return storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"), facts);
   };
   return { domain, captured, fallbackText };

@@ -3541,7 +3541,7 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
     logs: (await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"},select:{channel:true,outcome:true,diagnostics:true}}))
       .map(l => { const d = l.diagnostics as Record<string,unknown> | null; return {channel:l.channel,outcome:l.outcome,
         verifiedCustomer:d?.verifiedCustomer,tools:d?.tools,completed:d?.completed,delivered:d?.delivered,publicLookup:d?.publicLookup,
-        publicSearchMicros:d?.publicSearchMicros,gap:d?.gap}; }),
+        publicSearchMicros:d?.publicSearchMicros,gap:d?.gap,failures:d?.failures}; }),
     notices: notify.mock.calls.length,
   });
   return {
