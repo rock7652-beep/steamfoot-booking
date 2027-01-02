@@ -13,6 +13,7 @@ import type { StoreAiCustomer } from "./store-ai-customer-tools";
 import { storeAiConfirmation, type StoreAiSession } from "./store-ai-operation";
 import { computeDaySlots } from "./day-slot-availability";
 import { STORE_AI_AVAILABILITY_DAYS } from "./store-ai-tools";
+import { MOVE_REQUEST, MOVE_REQUEST_PARAMETER } from "./store-ai-reschedule-choice";
 import { executeSteamPeopleChange, executeSteamSplitMove, STEAM_CUSTOMER_SELF_CANCEL_HOURS } from "./steam-booking-status";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { askStoreManager, closeStoreManagerRequests, ownedBooking } from "./store-ai-customer-tools";
@@ -191,10 +192,11 @@ export function storeAiBookingTools(input: {
         properties: {
           bookingId: { type: "string" },
           date: { type: "string", description: "新的台灣日期 YYYY-MM-DD" },
-          time: { type: "string", description: "新的時段開始時間 HH:mm" },
+          time: { type: "string", description: "新時段 HH:mm" },
+          request: MOVE_REQUEST_PARAMETER,
           confirm: confirmParam,
         },
-        required: ["bookingId", "date", "time", "confirm"],
+        required: ["bookingId", "date", "time", "request", "confirm"],
       },
       sourceId: "tool-booking-change",
       run: async (args) => {
@@ -235,7 +237,10 @@ export function storeAiBookingTools(input: {
             return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", ...facts, otherSlots: allowed.slice(0, 12),
               reason: "新時段名額已滿或不開放；原預約維持不變", note: "可改的其他時段見 otherSlots" }) };
           // The customer's clear request for an open slot under the store's authorization executes directly.
-          if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, storeAuthorized: true, ...facts }) };
+          if (confirm !== true) {
+            remember("RESCHEDULE", details);
+            return { text: JSON.stringify({ executed: false, preview: true, storeAuthorized: true, ...facts }) };
+          }
           const result = await asStore(() => rescheduleCustomerBooking(booking.id, date, time));
           clear();
           if (result !== "rescheduled")
@@ -253,7 +258,11 @@ export function storeAiBookingTools(input: {
             : booking.customerRescheduleCount >= CUSTOMER_RESCHEDULE_LIMIT ? "這筆預約已改期過，交由店長處理"
             : !original || original.getTime() <= now() ? "原預約時間已開始，交由店長處理"
             : "補課預約改期由店長處理";
-          if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, from, to: { date, time } }) };
+          if (confirm !== true) {
+            remember("RESCHEDULE", details);
+            return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, from, to: { date, time } }) };
+          }
+          clear();
           const managerNotified = await askStoreManager({ storeId, storeSlug, database, notify, actorUserId: customer.userId,
             eventKey: `ai-move-request:${booking.id}:${booking.people}:${date}:${time}`, bookingId: booking.id, customerName: customer.name,
             bookingDate: from.date, slotTime: from.time, people: booking.people, title: "顧客改期需求",
@@ -375,10 +384,11 @@ export function storeAiBookingTools(input: {
           bookingId: { type: "string" },
           people: { type: "integer", minimum: 1, maximum: MAX_PEOPLE - 1, description: "要改到新時段的人數（少於原預約人數）" },
           date: { type: "string", description: "新的台灣日期 YYYY-MM-DD" },
-          time: { type: "string", description: "新的時段開始時間 HH:mm" },
+          time: { type: "string", description: "新時段 HH:mm" },
+          request: MOVE_REQUEST,
           confirm: confirmParam,
         },
-        required: ["bookingId", "people", "date", "time", "confirm"],
+        required: ["bookingId", "people", "date", "time", "request", "confirm"],
       },
       sourceId: "tool-booking-change",
       run: async (args) => {
@@ -405,11 +415,16 @@ export function storeAiBookingTools(input: {
         }
         if (people >= booking.people) return { text: JSON.stringify({ executed: false, error: "MOVE_ALL", reason: "要移動全部人數請用 reschedule_booking" }) };
         const change = { bookingId: booking.id, from, to: { date, time }, moving: people, staying: booking.people - people };
+        const details = { bookingId: booking.id, date, time, people, from: booking.people };
         // The original booking changes too: like a reschedule, it must still be outside the free window.
         // Inside it, the request goes to the manager (the AI changes nothing).
         if (!freelyUndoable(booking.bookingDate, booking.slotTime)) {
           const reason = `原預約開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內不能自行改期，交由店長處理`;
-          if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, ...change }) };
+          if (confirm !== true) {
+            remember("PEOPLE", details);
+            return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, ...change }) };
+          }
+          clear();
           const managerNotified = await askStoreManager({ storeId, storeSlug, database, notify, actorUserId: customer.userId,
             eventKey: `ai-move-request:${booking.id}:${people}:${date}:${time}`, bookingId: booking.id, customerName: customer.name,
             bookingDate: from.date, slotTime: from.time, people: booking.people, title: "顧客改期需求",
@@ -426,7 +441,6 @@ export function storeAiBookingTools(input: {
         const [{ isStoreSubscriptionWriteBlocked }, { checkBookingLimit }] = await Promise.all([import("@/lib/subscription-guard"), import("@/lib/shop-config")]);
         if (await isStoreSubscriptionWriteBlocked(storeId) || !(await checkBookingLimit(storeId)).allowed)
           return { text: JSON.stringify({ executed: false, error: "STORE_NOT_ACCEPTING", reason: "門市目前無法新增預約，請聯繫門市", ...change }) };
-        const details = { bookingId: booking.id, date, time, people, from: booking.people };
         if (!(confirm === true && (freelyUndoable(date, time) || confirmedEarlier("PEOPLE", details)))) {
           remember("PEOPLE", details);
           return confirm === true ? askToConfirm(change) : { text: JSON.stringify({ executed: false, preview: true, ...change }) };

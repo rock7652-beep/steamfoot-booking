@@ -67,7 +67,7 @@ import { storeAiTools } from "./store-ai-tools";
 import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
 import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { RESIDENT_LONG_KNOWLEDGE_BYTES, splitStoreKnowledge } from "./store-ai-knowledge-tool";
-import { openAiPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf, publicSearchUsageOf,
+import { openAiPublicLocationSearch, reusedPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf, publicSearchUsageOf,
   PUBLIC_SEARCH_RESERVE_MICROS, publicKnowledgeReviewUrls, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL, storePublicLookupTools, type PublicLocationSearcher, type PublicSearchAdmission, type PublicSearchUsage } from "./store-ai-public-lookup";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { guardStoreAiCourseRelay } from "./store-ai-course-relay";
@@ -338,7 +338,7 @@ export async function runStoreAiTrial(input: {
   const course = aiModule === "course", beauty = aiModule === "beauty";
   const searchEnabled = publicSearchEnabled(env);
   const publicSearch = input.publicLocationSearch ?? (searchEnabled && env.OPENAI_API_KEY?.trim()
-    ? openAiPublicLocationSearch(env.OPENAI_API_KEY, storePublicSearchAdmission(database, storeId, logId, env, today), transport)
+    ? reusedPublicLocationSearch(openAiPublicLocationSearch(env.OPENAI_API_KEY, storePublicSearchAdmission(database, storeId, logId, env, today), transport))
     : undefined);
   const question = prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message;
   const currentTurn = [...recent.slice(recent.findLastIndex(t => t.speaker === "assistant") + 1).map(t => t.text), question].join("\n");

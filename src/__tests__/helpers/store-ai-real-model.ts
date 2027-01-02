@@ -40,7 +40,7 @@ async function meteredTransport(input: Parameters<typeof fetch>[0], init: Reques
   if (!Number.isSafeInteger(callCap) || callCap < 1 || callCap > 80 || !Number.isSafeInteger(costCap) || costCap < 1)
     throw Error("REALMODEL_BUDGET_INVALID");
   init?.signal?.throwIfAborted();
-  const reserved = reserveRealModelRequest(init?.body, MODEL, env.INTEGRATED_ONCE === "true" ? location : env.STORE_AI_CORE_EVAL === "1");
+  const reserved = reserveRealModelRequest(init?.body, MODEL, env.INTEGRATED_ONCE === "true" || env.INTEGRATED_FOCUS === "true" ? location : env.STORE_AI_CORE_EVAL === "1");
   const budget = readBudget();
   if (budget.calls >= callCap) {
     budget.callCapBlocks++;

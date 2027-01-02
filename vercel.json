@@ -71,7 +71,9 @@
   "git": {
     "deploymentEnabled": {
       "fix/course-plan-fee-binding-20270102": false,
+      "claude/magical-noether-z0lpzx": false,
       "fix/ai-integrated-20270101": false,
+      "claude/ai-customer-wording-20270102": false,
       "fix/shared-sheet-overflow-20270101": false,
       "fix/messenger-review-sessions-20261231": false,
       "fix/messenger-review-page-20261231": false,

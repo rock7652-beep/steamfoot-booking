@@ -3,7 +3,7 @@ import { PUBLIC_SEARCH_OUTPUT_TOKENS } from "@/server/services/brand-ai-pricing"
 import { AI_CUSTOMER_REPLY_CHARS } from "@/server/services/ai-customer-service-framework";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 import { parseStoreDialogue, storeDialogueDomain } from "@/server/services/store-ai-dialogue";
-import { openAiPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf, PUBLIC_SEARCH_RESERVE_MICROS, publicLocationReply, readPublicLocationResult, storePublicLookupTools,
+import { openAiPublicLocationSearch, reusedPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf, PUBLIC_SEARCH_RESERVE_MICROS, publicLocationReply, readPublicLocationResult, storePublicLookupTools,
   STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL, type PublicLocationResult } from "@/server/services/store-ai-public-lookup";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
@@ -506,4 +506,88 @@ it("preserves the complete model answer and exact URL without adding even a long
   for (const fake of ["合成停車場每小時21元。","合成停車場每次20元。","本店每小時20元。"])
     expect(() => parseStoreDialogue(reply(fake), [source], "", true, true)).toThrow("UNAPPROVED_PRICE");
   expect(() => parseStoreDialogue(reply("距離888公尺。"), [source], "", true, true)).toThrow("INVALID_TEXT");
+});
+
+describe("ordinary layout is not mistaken for a claimed figure", () => {
+  const cite = [{title: "公告", url: "https://parking.example.com/lot"}];
+  const blocks = [
+    {summary: "1. 甲停車場位於大智路二段，每小時30元，當日上限150元。(parking.example.com)", citations: cite},
+    {summary: "2. 乙停車場標示為未收費管理。(parking.example.com)", citations: cite},
+  ];
+  const found: PublicLocationResult = {status: "found", summary: blocks.map(b => b.summary).join("\n"), citations: cite, blocks};
+  const source = {...src, text: JSON.stringify(found)};
+  const say = (answer: string) => parseStoreDialogue(reply(answer), [source, store], "附近有收費停車場嗎", true, true);
+
+  it.each([
+    "附近可參考甲停車場 [1]，費率請以現場為準。",
+    "附近有：\n1. 甲停車場\n2. 乙停車場",
+    "- 甲停車場位於大智路二段，每小時30元，當日上限150元。\n- 乙停車場標示為未收費管理。",
+    "1. 甲停車場位於大智路二段，每小時30元，當日上限150元 [1]。",
+  ])("accepts %j with its source", answer => {
+    expect(say(answer)).toMatchObject({text: expect.stringContaining(answer)});
+    expect(say(answer)).toMatchObject({text: expect.stringContaining(cite[0].url)});
+  });
+
+  it.each([
+    ["1. 乙停車場每小時30元。", "UNAPPROVED_PRICE"],
+    ["- 甲停車場位於大智路二段，每小時35元，當日上限150元。", "UNAPPROVED_PRICE"],
+    ["甲停車場 [2]。", "INVALID_TEXT"],
+    ["1.5 公里外有甲停車場。", "INVALID_TEXT"],
+    ["甲停車場有 88 個車位。", "INVALID_TEXT"],
+    ["- 本店體驗每小時30元。", "UNAPPROVED_PRICE"],
+  ])("still refuses %j", (answer, code) => expect(() => say(answer)).toThrow(code));
+
+  it("delivers the sourced findings themselves when no model draft can be used", async () => {
+    const {domain, fallbackText} = storeDialogueDomain({version: "fixture", sources: [store]}, defaultAiButlerSettings(),
+      "測試店", storePublicLookupTools(address, async () => found), "LINE");
+    await domain.tools![0].run({terms: ["停車場", "費率"], scope: "nearby"});
+    expect(fallbackText()).toBe(publicLocationReply(found));
+    expect(fallbackText()).toContain("每小時30元");
+  });
+});
+
+describe("a sourced finding is reused instead of paid for again", () => {
+  const memory = () => {
+    const kept = new Map<string, unknown>();
+    return ((run: () => Promise<unknown>, key: string[]) => async () => {
+      const id = JSON.stringify(key);
+      if (!kept.has(id)) kept.set(id, await run());
+      return kept.get(id);
+    }) as never;
+  };
+  const week = 7 * 24 * 60 * 60 * 1000;
+
+  it("shares one search per address and descriptors within the period, never across addresses", async () => {
+    let now = week * 10;
+    const search = vi.fn(async () => result);
+    const reused = reusedPublicLocationSearch(search, memory(), () => now);
+    expect(await reused(address, ["停車場", "費率"])).toEqual(result);
+    expect(await reused(address, ["費率", "停車場"])).toEqual(result);
+    expect(search).toHaveBeenCalledTimes(1);
+    await reused(otherAddress, ["停車場", "費率"]);
+    await reused(address, ["捷運"]);
+    expect(search).toHaveBeenCalledTimes(3);
+    now += week;
+    await reused(address, ["停車場", "費率"]);
+    expect(search).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(["not_found", "unavailable"] as const)("never keeps a %s lookup", async status => {
+    const search = vi.fn(async (): Promise<PublicLocationResult> => ({status}));
+    const reused = reusedPublicLocationSearch(search, memory());
+    expect(await reused(address, ["停車場"])).toEqual({status});
+    expect(await reused(address, ["停車場"])).toEqual({status});
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not pay twice when the cache itself fails before or after the search", async () => {
+    for (const cache of [
+      () => async () => { throw Error("no cache"); },
+      (run: () => Promise<unknown>) => async () => { await run(); throw Error("write failed"); },
+    ]) {
+      const search = vi.fn(async () => result);
+      expect(await reusedPublicLocationSearch(search, cache as never)(address, ["停車場"])).toEqual(result);
+      expect(search).toHaveBeenCalledTimes(1);
+    }
+  });
 });
