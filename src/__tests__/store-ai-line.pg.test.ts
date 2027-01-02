@@ -3480,7 +3480,7 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
   const today = toLocalDateStr();
   const tomorrow = addTaiwanDuration(today, 1, "DAY");
   const saturday = addTaiwanDuration(today, ((6 - parseTaiwanDateToDbDate(today).getUTCDay() + 7) % 7) || 7, "DAY");
-  const date = row.id === "S11" ? saturday : tomorrow;
+  const date = ["S11","S06W"].includes(row.id) ? saturday : tomorrow;
   const address = "台中市梧棲區大智路二段239號";
   const parking = row.id === "S10" || row.id === "S13";
   const knowledge = {
@@ -3503,7 +3503,7 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
     id, storeId: STORE, customerId: who, bookingDate: parseTaiwanDateToDbDate(date), slotTime: time, people,
     bookingStatus: "CONFIRMED", revenueStaffId: "staff-1", ...(who === "cust-a" ? {customerPlanWalletId:"wallet-a"} : {}),
   }});
-  if (["S07","S07N","S11","S19"].includes(row.id)) await addBooking("comparison-original", "cust-a", "14:00", row.id === "S11" ? 2 : 1);
+  if (["S07","S07N","S07M","S11","S19"].includes(row.id)) await addBooking("comparison-original", "cust-a", "14:00", row.id === "S11" ? 2 : 1);
   if (["S06","S07","S07N"].includes(row.id)) await addBooking("comparison-full", "comparison-other", "19:00", 3);
   if (["S04","S12"].includes(row.id)) {
     const id = randomUUID();
@@ -3517,6 +3517,7 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
   const recent: {speaker:"user" | "assistant"; text:string; checkedSlots?:true}[] = [];
   const history = (user: string, assistant: string) => recent.push({speaker:"user",text:user},{speaker:"assistant",text:assistant});
   if (row.id === "S06") history(`${date} 晚上七點可以約嗎？`, "七點目前滿了。");
+  if (row.id === "S06W") history("下週平日晚上七點還有位嗎？", "下週平日晚上七點目前都滿了。");
   if (row.id === "S07") history(`我原本 ${date} 14:00 的預約，想看看同日 19:00。`, "19:00 目前已滿，先保留原預約。");
   // That reply came from a live read, recorded exactly as the LINE flow saves it.
   if (row.id === "S07") recent.at(-1)!.checkedSlots = true;
@@ -3541,7 +3542,7 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
     logs: (await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"},select:{channel:true,outcome:true,diagnostics:true}}))
       .map(l => { const d = l.diagnostics as Record<string,unknown> | null; return {channel:l.channel,outcome:l.outcome,
         verifiedCustomer:d?.verifiedCustomer,tools:d?.tools,completed:d?.completed,delivered:d?.delivered,publicLookup:d?.publicLookup,
-        publicSearchMicros:d?.publicSearchMicros,gap:d?.gap}; }),
+        publicSearchMicros:d?.publicSearchMicros,gap:d?.gap,failures:d?.failures}; }),
     notices: notify.mock.calls.length,
   });
   return {
@@ -3549,7 +3550,7 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
       expect(await prisma.storeAiTrialLog.count()).toBe(0);
       expect(await prisma.storeCustomerRequest.count()).toBe(0);
       expect((await prisma.customerPlanWallet.findUniqueOrThrow({where:{id:"wallet-a"}})).remainingSessions).toBe(5);
-      if (["S07","S07N","S11","S19"].includes(row.id)) expect(await prisma.booking.findUnique({where:{id:"comparison-original"}})).toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED"});
+      if (["S07","S07N","S07M","S11","S19"].includes(row.id)) expect(await prisma.booking.findUnique({where:{id:"comparison-original"}})).toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED"});
       if (["S06","S07","S07N"].includes(row.id)) {
         const {computeDaySlots} = await import("@/server/services/day-slot-availability");
         const slots = (await computeDaySlots(STORE,date,{customer:true,allowPast:false})).slots;
@@ -3620,6 +3621,19 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
       if (["S07","S07N","S11","S19"].includes(row.id)) expect.soft(after.bookings).toHaveLength(row.id.startsWith("S07")?2:1);
       const calls = after.logs.flatMap(log => Array.isArray(log.tools) ? log.tools : []);
       if (row.id === "S01") expect.soft(calls.filter(call => call.ok)).toEqual([]);
+      if (row.id === "S06W") {
+        expect.soft(calls.some(call => call.name === "get_available_slots" && call.ok)).toBe(true);
+        expect.soft(after.bookings).toHaveLength(0);
+        expect.soft(after.requests).toHaveLength(0);
+      }
+      // The first turn only previews; the customer's agreement in the second moves the same booking once.
+      if (row.id === "S07M") {
+        const moves = after.logs.map(log => (Array.isArray(log.tools) ? log.tools : []).filter(call => call.name === "reschedule_booking").map(call => call.effect));
+        expect.soft(moves[0]).not.toContain("executed");
+        expect.soft(moves[1]).toContain("executed");
+        expect.soft(after.bookings).toMatchObject([{id:"comparison-original",slotTime:"16:00",people:1}]);
+        expect.soft(after.requests).toHaveLength(0);
+      }
       // Each turn must leave its own successful read; the second cannot reuse the first reply's snapshot.
       if (row.id === "S07N") expect.soft(after.logs.map(log => Array.isArray(log.tools) && log.tools.some(call => call.ok && call.name === "get_available_slots"))).toEqual([true, true]);
       if (row.id === "S19") {

@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { isIP } from "node:net";
+import { unstable_cache } from "next/cache";
 import { AI_CUSTOMER_REPLY_CHARS, AI_DIALOGUE_DEADLINE_MS, AI_DIALOGUE_FOLLOWUP_RESERVE_MS } from "./ai-customer-service-framework";
 import type { AiDialogueTool, AiDialogueToolContext } from "./brand-ai-provider";
 import { estimateBrandAiMicros, PUBLIC_SEARCH_MAX_CALLS, PUBLIC_SEARCH_MODEL, PUBLIC_SEARCH_OUTPUT_TOKENS, PUBLIC_SEARCH_RESERVE_MICROS, WEB_SEARCH_MICROS } from "./brand-ai-pricing";
@@ -390,5 +391,34 @@ export function openAiPublicLocationSearch(apiKey: string, reserve: PublicSearch
       return { status: "unavailable" };
     }
     return result;
+  };
+}
+
+const PUBLIC_LOOKUP_REUSE_SECONDS = 7 * 24 * 60 * 60;
+class NotReusable extends Error { constructor(readonly result: PublicLocationResult) { super("PUBLIC_LOOKUP_NOT_REUSABLE"); } }
+/**
+ * Reuse a sourced finding for the same published address and descriptors for up to 7 days, so each customer does not
+ * pay for the same search. Only public data is stored. Empty or failed lookups are never kept, and a cache problem
+ * never causes a second paid search. The period is part of the key: an expired finding is searched again in a live,
+ * admitted turn rather than refreshed in the background outside the store's cost limit.
+ */
+export function reusedPublicLocationSearch(search: PublicLocationSearcher, cache: typeof unstable_cache = unstable_cache,
+  now: () => number = Date.now): PublicLocationSearcher {
+  return async (address, terms, context) => {
+    let fresh: Promise<PublicLocationResult> | undefined;
+    const run = () => fresh ??= search(address, terms, context);
+    const period = Math.floor(now() / 1000 / PUBLIC_LOOKUP_REUSE_SECONDS);
+    try {
+      const kept = await cache(async () => {
+        const result = await run();
+        if (result.status !== "found") throw new NotReusable(result);
+        return result;
+      }, ["store-ai-public-lookup-v1", address, [...terms].sort().join(","), String(period)],
+      { revalidate: PUBLIC_LOOKUP_REUSE_SECONDS * 2 })();
+      return readPublicLocationResult(JSON.stringify(kept));
+    } catch (error) {
+      if (error instanceof NotReusable) return error.result;
+      return run();
+    }
   };
 }

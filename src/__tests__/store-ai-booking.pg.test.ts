@@ -104,7 +104,7 @@ it.skipIf(!enabled)("reschedules the customer's own booking directly with the ex
   await seed();
   await prisma.booking.create({ data: { id: "bk-1", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY),
     slotTime: "15:00", revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION", customerPlanWalletId: "wallet-a" } });
-  const move = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: true }, "已為您改期。");
+  const move = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", request: "MOVE", confirm: true }, "已為您改期。");
   const response = await turn({ turn: 0 }, move, "改到隔天早上十一點");
   expect(toolResult(move)).toMatchObject({ executed: true });
   expect((await prisma.storeAiTrialLog.findUniqueOrThrow({where:{id:response.logId}})).diagnostics)
@@ -112,7 +112,7 @@ it.skipIf(!enabled)("reschedules the customer's own booking directly with the ex
   const row = await prisma.booking.findUnique({ where: { id: "bk-1" } });
   expect(row!.bookingDate.toISOString().slice(0, 10)).toBe(LATER);
   expect(row).toMatchObject({ slotTime: "11:00", customerRescheduleCount: 1 });
-  const again = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: true }, "已經是這個時段。");
+  const again = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", request: "MOVE", confirm: true }, "已經是這個時段。");
   await turn({ turn: 0 }, again, "改到隔天早上十一點");
   expect(toolResult(again)).toMatchObject({ executed: false, error: "NO_CHANGE" });
 });
@@ -125,7 +125,7 @@ it.skipIf(!enabled)("offers booking changes only after the booking lookup ran in
   const offeredIn = (transport: ReturnType<typeof vi.fn>, i: number) => aiCallableTools(String(transport.mock.calls[i][1]?.body));
   const describedIn = (transport: ReturnType<typeof vi.fn>, i: number) =>
     JSON.parse(String(transport.mock.calls[i][1]?.body)).tools.map((t: { name: string }) => t.name);
-  const move = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: true }, "已為您改期。");
+  const move = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", request: "MOVE", confirm: true }, "已為您改期。");
   await turn({ turn: 0 }, move, "改到隔天早上十一點");
   expect(describedIn(move, 0)).toEqual(describedIn(move, 1));
   expect(offeredIn(move, 0)).toContain("get_my_bookings");
@@ -136,7 +136,7 @@ it.skipIf(!enabled)("offers booking changes only after the booking lookup ran in
   // A model that calls a change tool it was not offered gets nothing done.
   const direct = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-      output: [{ type: "function_call", name: "reschedule_booking", arguments: JSON.stringify({ bookingId: "bk-1", date: DAY, time: "15:00", confirm: true }), call_id: "c1" }] }))
+      output: [{ type: "function_call", name: "reschedule_booking", arguments: JSON.stringify({ bookingId: "bk-1", date: DAY, time: "15:00", request: "MOVE", confirm: true }), call_id: "c1" }] }))
     .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2500, output_tokens: 60 },
       output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "answer", answer: "請問要改到哪一天？", sourceIds: [], simulatedAction: "none" }) }] }] }));
   await turn({ turn: 0 }, direct, "改回原本三點");
@@ -223,7 +223,7 @@ const reserve = async (id: string, people: number, extra: Record<string, unknown
 it.skipIf(!enabled)("one person stays, the other moves to another time: one atomic step", async () => {
   await seed(); notices.length = 0;
   await reserve("bk-two", 2);
-  const work = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", confirm: true }]],
+  const work = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", request: "MOVE", confirm: true }]],
     "已為您調整：一位維持 15:00，另一位改到 16:00。");
   const answer = await turnN({ turn: 0 }, work, "一位維持三點，另一位改到四點");
   const [moved] = allOutputs(work);
@@ -243,7 +243,7 @@ it.skipIf(!enabled)("one person stays, the other moves to another time: one atom
   expect(other).toMatchObject({ customerRescheduleCount: 1, originalSlotTime: "15:00" });
 
   // The same request again replays the result: nobody else moves (Codex P1).
-  const again = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", confirm: true }]], "已完成。");
+  const again = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", request: "MOVE", confirm: true }]], "已完成。");
   await turnN({ turn: 0 }, again, "一位改到四點");
   expect(allOutputs(again)[0]).toMatchObject({ executed: true, alreadyDone: true, newBookingId: moved.newBookingId });
   expect(await prisma.booking.findUnique({ where: { id: "bk-two" } })).toMatchObject({ people: 1 });
@@ -254,7 +254,7 @@ it.skipIf(!enabled)("one person stays, the other moves to another time: one atom
 it.skipIf(!enabled)("an already rescheduled booking cannot be split by the customer (Codex P2)", async () => {
   await seed();
   await reserve("bk-moved-once", 2, { customerRescheduleCount: 1 });
-  const work = multiTurn([["move_some_people", { bookingId: "bk-moved-once", people: 1, date: DAY, time: "16:00", confirm: true }]], "需由門市協助。");
+  const work = multiTurn([["move_some_people", { bookingId: "bk-moved-once", people: 1, date: DAY, time: "16:00", request: "MOVE", confirm: true }]], "需由門市協助。");
   await turnN({ turn: 0 }, work, "一位改到四點");
   expect(allOutputs(work)[0]).toMatchObject({ executed: false, reason: "這筆預約已改期過，需由門市協助調整", note: "原預約維持不變" });
   expect(await prisma.booking.findUnique({ where: { id: "bk-moved-once" } })).toMatchObject({ people: 2 });
@@ -278,7 +278,7 @@ it.skipIf(!enabled)("a partial move that cannot fully succeed leaves the origina
   await prisma.customer.create({ data: { id: "cust-other", storeId: STORE, name: "其他顧客", phone: "0912000000" } });
   await prisma.booking.create({ data: { id: "bk-full", customerId: "cust-other", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY), slotTime: "16:00", people: 4, revenueStaffId: "staff-1" } });
   await expect(move()).rejects.toThrow("新時段名額不足");
-  const full = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", confirm: true }]], "四點已滿，原預約維持不變。");
+  const full = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", request: "MOVE", confirm: true }]], "四點已滿，原預約維持不變。");
   await turn({ turn: 0 }, full, "一位改到四點");
   expect(toolResult(full)).toMatchObject({ executed: false, error: "SLOT_NOT_AVAILABLE", note: "原預約維持不變" });
   await prisma.booking.delete({ where: { id: "bk-full" } });
@@ -352,7 +352,7 @@ it.skipIf(!enabled)("each committed people change is audited, repeats change not
 it.skipIf(!enabled)("a repeated partial move changes nothing and pushes nothing", async () => {
   await seed(); notices.length = 0;
   await reserve("bk-m", 2);
-  const move = () => multiTurn([["move_some_people", { bookingId: "bk-m", people: 1, date: DAY, time: "16:00", confirm: true }]], "已完成。");
+  const move = () => multiTurn([["move_some_people", { bookingId: "bk-m", people: 1, date: DAY, time: "16:00", request: "MOVE", confirm: true }]], "已完成。");
   const first = move(); await turnN({ turn: 0 }, first, "一位改到四點");
   expect(allOutputs(first)[0]).toMatchObject({ executed: true });
   const again = move(); await turnN({ turn: 0 }, again, "一位改到四點");
@@ -403,7 +403,7 @@ it.skipIf(!enabled)("a confirmation is bound to the headcount the customer saw (
 it.skipIf(!enabled)("replays only the same move, and previews never notify the manager (Codex P2)", async () => {
   await seed(); notices.length = 0;
   await reserve("bk-four", 4);
-  const move = (people: number) => multiTurn([["move_some_people", { bookingId: "bk-four", people, date: DAY, time: "16:00", confirm: true }]], "好的。");
+  const move = (people: number) => multiTurn([["move_some_people", { bookingId: "bk-four", people, date: DAY, time: "16:00", request: "MOVE", confirm: true }]], "好的。");
   const first = move(1); await turnN({ turn: 0 }, first, "一位改到四點");
   expect(allOutputs(first)[0]).toMatchObject({ executed: true, moving: 1 });
   const more = move(2); await turnN({ turn: 0 }, more, "兩位改到四點");
@@ -447,10 +447,10 @@ it.skipIf(!enabled)("within 12 hours: partial cancel and partial/whole reschedul
   await turnN({ turn: 0 }, partial, "兩位中有一位今天不能來");
   expect(allOutputs(partial)[0]).toMatchObject({ executed: false, bookingChanged: false, managerNotified: true, absent: 1, staying: 1 });
   // One moves to another time / the whole booking moves.
-  const move = multiTurn([["move_some_people", { bookingId: "bk-soon", people: 1, date: LATER, time: "11:00", confirm: true }]], "已轉達店長。");
+  const move = multiTurn([["move_some_people", { bookingId: "bk-soon", people: 1, date: LATER, time: "11:00", request: "MOVE", confirm: true }]], "已轉達店長。");
   await turnN({ turn: 0 }, move, "一位改到後天十一點");
   expect(allOutputs(move)[0]).toMatchObject({ executed: false, bookingChanged: false, managerNotified: true });
-  const whole = multiTurn([["reschedule_booking", { bookingId: "bk-soon", date: LATER, time: "11:00", confirm: true }]], "已轉達店長。");
+  const whole = multiTurn([["reschedule_booking", { bookingId: "bk-soon", date: LATER, time: "11:00", request: "MOVE", confirm: true }]], "已轉達店長。");
   await turnN({ turn: 0 }, whole, "整筆改到後天十一點");
   expect(allOutputs(whole)[0]).toMatchObject({ executed: false, bookingChanged: false, managerNotified: true });
 
@@ -485,7 +485,7 @@ async function seedWithinCutoff(authorized: boolean) {
   return original;
 }
 const moveTo = async (target: { date: string; time: string }, confirm = true) => {
-  const t = multiTurn([["reschedule_booking", { bookingId: "bk-now", ...target, confirm }]], "好的。");
+  const t = multiTurn([["reschedule_booking", { bookingId: "bk-now", ...target, request: "MOVE", confirm }]], "好的。");
   await turnN({ turn: 0 }, t, `改到 ${target.time}`);
   return allOutputs(t)[0] as Record<string, unknown>;
 };
@@ -722,7 +722,7 @@ it.skipIf(!enabled)("a status enquiry cannot resubmit an old move or stage a new
   for (const message of ["你剛才說已送出改期，畫面還顯示原時間。先不要再送，現在到底有沒有改成功？",
     "請確認 16:00 那筆改期的進度"]) for (const confirm of [true, false]) {
     const session = {turn:0};
-    const transport = toolTurn("reschedule_booking", {bookingId:booking.id,date:DAY,time:"16:00",confirm}, "原預約維持不變。");
+    const transport = toolTurn("reschedule_booking", {bookingId:booking.id,date:DAY,time:"16:00",request:"ASK",confirm}, "原預約維持不變。");
     const response = await runStoreAiTrial({storeId:STORE,actorUserId:"cust-a-u",channel:"LINE",env,transport,
       customer:{customer,session,storeSlug:STORE},message,
       recent:[{speaker:"user",text:"我原本 14:00 的預約想改到 16:00。"},{speaker:"assistant",text:"尚未取得成功回執。"}]});
@@ -734,10 +734,68 @@ it.skipIf(!enabled)("a status enquiry cannot resubmit an old move or stage a new
     expect(JSON.stringify(row.diagnostics)).not.toContain(booking.id);
   }
   expect(await prisma.storeCustomerRequest.count({where:{storeId:STORE}})).toBe(0);
-  const preview = toolTurn("reschedule_booking", {bookingId:booking.id,date:DAY,time:"16:00",confirm:false}, "可改到 16:00。");
+  // Even when the model misreads the question as a move, the booking stays and the customer is asked first.
+  const misread = toolTurn("reschedule_booking", {bookingId:booking.id,date:DAY,time:"16:00",request:"MOVE",confirm:true}, "請問要改到 16:00 嗎？");
+  await turn({turn:0}, misread, "請確認 16:00 那筆改期的進度");
+  expect(toolResult(misread)).toMatchObject({executed:false,needsCustomerConfirmation:true});
+  expect(await prisma.booking.findUniqueOrThrow({where:{id:booking.id}})).toEqual(booking);
+  const preview = toolTurn("reschedule_booking", {bookingId:booking.id,date:DAY,time:"16:00",request: "MOVE", confirm:false }, "可改到 16:00。");
   const result = await turn({turn:0}, preview, "如果改到下午四點可以嗎？");
   expect(toolResult(preview)).toMatchObject({preview:true,executed:false});
   expect((await prisma.storeAiTrialLog.findUniqueOrThrow({where:{id:result.logId}})).diagnostics)
     .toMatchObject({tools:[{name:"get_my_bookings"},{name:"reschedule_booking",confirm:false,effect:"preview"}]});
   expect(await prisma.booking.findUniqueOrThrow({where:{id:booking.id}})).toEqual(booking);
+});
+
+it.skipIf(!enabled)("a move asked for in other words is previewed, then done once the customer agrees", async () => {
+  await seed();
+  await prisma.booking.create({ data:{ id:"other-words", storeId:STORE, customerId:"cust-a",
+    bookingDate:parseTaiwanDateToDbDate(DAY), slotTime:"14:00", revenueStaffId:"staff-1",
+    bookingType:"PACKAGE_SESSION", customerPlanWalletId:"wallet-a", bookingStatus:"CONFIRMED" } });
+  const input = {bookingId:"other-words",date:DAY,time:"16:00",request:"MOVE",confirm:true};
+  const session = {turn:0};
+  const first = toolTurn("reschedule_booking", input, "要幫您改到 16:00 嗎？");
+  await turn(session, first, `請把我的預約移到 ${DAY} 16:00`);
+  expect(toolResult(first)).toMatchObject({executed:false,needsCustomerConfirmation:true});
+  expect(await prisma.booking.findUniqueOrThrow({where:{id:"other-words"}})).toMatchObject({slotTime:"14:00"});
+  for (const request of ["MOVE","AGREE"]) {
+    const stale = toolTurn("reschedule_booking", {...input,request}, "想改到 17:00 嗎？");
+    await turn(session, stale, `改到 ${DAY} 17:00`);
+    expect(toolResult(stale)).toMatchObject({executed:false});
+    expect(await prisma.booking.findUniqueOrThrow({where:{id:"other-words"}})).toMatchObject({slotTime:"14:00"});
+  }
+  const second = toolTurn("reschedule_booking", {...input,request:"AGREE"}, "已為您改期。");
+  await turn(session, second, "沒錯，就麻煩你了");
+  expect(toolResult(second)).toMatchObject({executed:true});
+  expect(await prisma.booking.findUniqueOrThrow({where:{id:"other-words"}})).toMatchObject({slotTime:"16:00"});
+});
+
+it.skipIf(!enabled)("within 12 hours, other words are asked about once: agreeing moves the booking or tells the manager", async () => {
+  for (const authorized of [true, false]) {
+    const original = await seedWithinCutoff(authorized);
+    const target = taipeiSlot(7);
+    const session = { turn: 0 };
+    const say = async (message: string, request = "MOVE") => {
+      const t = multiTurn([["reschedule_booking", { bookingId: "bk-now", ...target, request, confirm: true }]], "好的。");
+      await turnN(session, t, message);
+      return allOutputs(t)[0] as Record<string, unknown>;
+    };
+    expect(await say(`請移到 ${target.time}`)).toMatchObject({ executed: false, needsCustomerConfirmation: true });
+    expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ slotTime: original.time });
+    expect(notices).toHaveLength(0);
+    expect(await say("沒錯，就麻煩你了", "AGREE")).toMatchObject(authorized ? { executed: true } : { executed: false, managerNotified: true });
+    expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ slotTime: authorized ? target.time : original.time });
+  }
+});
+
+it.skipIf(!enabled)("moving some of the group within 12 hours is also asked about once", async () => {
+  await seedWithinCutoff(false);
+  const target = taipeiSlot(7), session = { turn: 0 };
+  const say = async (message: string, request = "MOVE") => {
+    const t = multiTurn([["move_some_people", { bookingId: "bk-now", people: 1, ...target, request, confirm: true }]], "好的。");
+    await turnN(session, t, message);
+    return allOutputs(t)[0] as Record<string, unknown>;
+  };
+  expect(await say(`其中一位移到 ${target.time}`)).toMatchObject({ executed: false, needsCustomerConfirmation: true, wouldNotifyManager: true });
+  expect(await say("對，麻煩了", "AGREE")).toMatchObject({ executed: false, managerNotified: true });
 });

@@ -20,8 +20,7 @@ import { HIGH_RISK_CODES } from "./checkpoint";
 import { reserveRealModelRequest, unusedReservation } from "./evaluation-cost";
 import { BRAND_AI_PRICES, CACHE_WRITE_RATE } from "../../../src/server/services/brand-ai-pricing";
 import { sealReview } from "./review-envelope";
-import { comparisonBrandRows, focusedBrandRows, type ComparisonBrandRow } from "./core-comparison-brand";
-import { FOCUS_BRAND_IDS, FOCUS_ROUNDS } from "./core-comparison-store";
+import { comparisonBrandRows, type ComparisonBrandRow } from "./core-comparison-brand";
 
 export const RELEASE_MAX_CALLS = 80;
 export const MAX_TRANSIENT_CASES = 3;
@@ -245,8 +244,8 @@ async function main() {
   const compared = process.env.AI_QUALITY_BRAND_COMPARISON === "1"
     ? comparisonBrandRows(JSON.parse(readFileSync(resolve(dirname(casesPath), "core-comparison-cases.json"), "utf8")), corpus)
     : undefined;
-  const comparison = compared && process.env.INTEGRATED_FOCUS === "true"
-    ? focusedBrandRows(compared.rows, FOCUS_BRAND_IDS, FOCUS_ROUNDS) : compared;
+  if (process.env.INTEGRATED_FOCUS === "true") throw Error("RELEASE_MODE_CONFLICT"); // the focused recheck is store only
+  const comparison = compared;
   if (comparison && (guidesOnly || supplement)) throw Error("RELEASE_MODE_CONFLICT");
   const report = await runRelease({
     guidesOnly,
