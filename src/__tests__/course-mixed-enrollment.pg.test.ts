@@ -1,3 +1,4 @@
+import {courseCompensationTestSchema} from "./helpers/course-compensation-test-schema";
 import {afterAll,beforeAll,describe,expect,it,vi} from "vitest";
 import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
@@ -59,6 +60,7 @@ let created=false;
   await installAuditOutboxTestSchema(url!,db());
   const ddl=execFileSync("node_modules/.bin/prisma",["migrate","diff","--from-empty","--to-schema-datamodel","course-prisma/schema.prisma","--script"],{encoding:"utf8"});
   for(const sql of ddl.split(";").map(s=>s.trim()).filter(Boolean))await db().$executeRawUnsafe(sql);
+  await db().$executeRawUnsafe(courseCompensationTestSchema());
   await db().$executeRawUnsafe(`CREATE TABLE "Store" (id text PRIMARY KEY,"industryModule" text DEFAULT 'COURSE',"operatingStatus" text DEFAULT 'ACTIVE')`);
   await db().$executeRawUnsafe(`CREATE TABLE "Customer" (id text PRIMARY KEY,"storeId" text,name text,phone text,"assignedStaffId" text,"mergedIntoCustomerId" text,UNIQUE(id,"storeId"))`);
   await db().$executeRawUnsafe(`CREATE TABLE "Staff" (id text PRIMARY KEY,"storeId" text,status text,"displayName" text,"courseCoachEnabled" boolean,"courseQualificationsConfirmed" boolean,"courseQualifiedTemplateIds" text[])`);

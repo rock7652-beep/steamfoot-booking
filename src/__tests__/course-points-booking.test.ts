@@ -502,3 +502,31 @@ it('allows manager roster backfill after the lesson without granting customers a
  await expect(reserveCourse(actor,{...input,requestKey:'customer-past'})).rejects.toThrow('已超過預約截止時間');
  expect(m.tx.courseBooking.create).not.toHaveBeenCalled();
 });
+
+// Actual booking service integration: the selected card is authoritative, not the
+// originally scheduled fee plan. A rejected or replayed operation captures nothing.
+it("captures a newly selected plan in the booking transaction, never on replay",async()=>{
+ const card=await m.tx.coursePointCard.findFirst();
+ m.tx.coursePointCard.findFirst.mockResolvedValue({...card,planId:"late-plan"});
+ await reserveCourse(actor,input);
+ const captures=()=>m.tx.$executeRaw.mock.calls.filter(c=>c[0].join("").includes('UPDATE "CourseCompensationSnapshot"'));
+ expect(captures()).toHaveLength(1);
+ expect(captures()[0]).toEqual(expect.arrayContaining(["store-a",["session"],"late-plan"]));
+ const saved={...m.tx.courseBooking.create.mock.calls[0][0].data,id:"booking"};
+ m.tx.courseBooking.findUnique.mockResolvedValue(saved);
+ await reserveCourse(actor,input);
+ expect(captures()).toHaveLength(1);
+});
+it("captures the actual chargeable plan at attendance, but does not replay a completed debit",async()=>{
+ const row={...reserved(),sessionId:"session",card:{...reserved().card,planId:"late-plan"}};
+ m.tx.courseBooking.findFirst.mockResolvedValue(row);
+ const manager={storeId:actor.storeId,userId:actor.userId,name:"店長"};
+ await settleCourseBooking(tx,manager,"booking","ATTENDED");
+ const captures=()=>m.tx.$executeRaw.mock.calls.filter(c=>c[0].join("").includes('UPDATE "CourseCompensationSnapshot"'));
+ expect(captures()).toHaveLength(1);
+ expect(captures()[0]).toEqual(expect.arrayContaining(["store-a",["session"],"late-plan"]));
+ m.tx.courseBooking.findFirst.mockResolvedValue({...row,status:"ATTENDED"});
+ await settleCourseBooking(tx,manager,"booking","ATTENDED");
+ expect(captures()).toHaveLength(1);
+ expect(m.tx.coursePointCard.updateMany).toHaveBeenCalledOnce();
+});

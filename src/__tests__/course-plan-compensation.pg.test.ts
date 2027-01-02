@@ -50,3 +50,42 @@ it('keeps a teaching-specific fixed fee and adopts shared rules when the excepti
  await captureTeachingPlanFees(tx,'s',['a']);
  expect((await read('a')).planRules).toEqual({A1:{mode:'CLASS',value:600},A2:{mode:'SHARE',value:55},old:{mode:'SHARE',value:55}});
 });
+
+it('appends a late single-charge plan only for the newly bound class; freezes all earlier rates',async()=>{
+ await db.exec(`
+ INSERT INTO "CourseSession" VALUES
+ ('late-v3','s','teaching:A','t','late'),('late-v2','s','teaching:A','t','late'),
+ ('unbound','s','teaching:A','t','late'),('legacy','s','teaching:A','t','late'),
+ ('corrected','s','teaching:A','t','late');
+ INSERT INTO "CourseCompensationSnapshot" VALUES
+ ('late-v3','s','{"mode":"SHARE","value":60,"calculationVersion":3,"planRuleVersion":1,"durationMinutes":50,"planRules":{"A1":{"mode":"SHARE","value":60},"A2":{"mode":"UNSET"}}}'),
+ ('late-v2','s','{"mode":"SHARE","value":60,"calculationVersion":2,"planRuleVersion":1,"planRules":{"A1":{"mode":"SHARE","value":60}}}'),
+ ('unbound','s','{"mode":"SHARE","value":60,"calculationVersion":3,"planRules":{"A1":{"mode":"SHARE","value":60}}}'),
+ ('legacy','s','{"mode":"SHARE","value":60,"calculationVersion":3}'),
+ ('corrected','s','{"mode":"SHARE","value":60,"calculationVersion":3,"historicalFeeCorrection":true,"planRules":{}}');
+ UPDATE "CourseTeacherCompensationSetting" SET "subjectRules"='{"plan:other-new":{"mode":"SHARE","value":75}}',"defaultRatio"=NULL WHERE "storeId"='s';
+ INSERT INTO "CoursePointPlan" VALUES
+ ('late-single','s',ARRAY['tuition'],NULL,ARRAY[]::text[],'{"providerScope":"QUALIFIED"}'),
+ ('other-new','s',ARRAY['tuition'],NULL,ARRAY[]::text[],'{"providerScope":"QUALIFIED"}'),
+ ('wrong-subject','s',ARRAY['subject_schedule_B'],NULL,ARRAY[]::text[],'{"providerScope":"QUALIFIED"}');
+ `);
+ const {captureMissingTeachingPlanFee}=await import('@/server/services/course-plan-compensation');
+ const {capturedTeacherFee}=await import('@/server/services/course-captured-teacher-fee');
+ const seat={id:'seat',customerName:'合成學員',status:'ATTENDED',bookingKind:'CARD',absenceKind:null,originalUnitPrice:800,sportsCharge:800,planId:'late-single'};
+ const before=await read('late-v3'),legacy=await read('legacy'),corrected=await read('corrected'),unbound=await read('unbound'),foreign=await read('foreign');
+ expect(capturedTeacherFee({rule:before,revision:1},[seat])).toMatchObject({amount:null,issue:'收費方案計酬待核對'});
+ await captureMissingTeachingPlanFee(tx,'s',['late-v3','late-v2','legacy','corrected','foreign'],'late-single');
+ const after=await read('late-v3');
+ expect(after).toEqual({...before,planRules:{...before.planRules,'late-single':{mode:'SHARE',value:60}}});
+ for(const id of ['late-v3','late-v2'])expect(capturedTeacherFee({rule:await read(id),revision:1},[seat])).toMatchObject({amount:480,issue:null});
+ expect(await read('unbound')).toEqual(unbound);
+ expect(await read('legacy')).toEqual(legacy);
+ expect(await read('corrected')).toEqual(corrected);
+ expect(await read('foreign')).toEqual(foreign);
+ // Neither retries, changed settings, unrelated plans nor preexisting UNSET
+ // may replace the agreed rate.
+ await db.exec(`UPDATE "CourseTeacherCompensationSetting" SET "subjectRules"='{"plan:late-single":{"mode":"SHARE","value":80},"A":{"mode":"SHARE","value":90}}' WHERE "storeId"='s'`);
+ for(const plan of ['late-single','A1','A2','wrong-subject','foreign'])await captureMissingTeachingPlanFee(tx,'s',['late-v3'],plan);
+ expect(await read('late-v3')).toEqual(after);
+ expect(capturedTeacherFee({rule:after,revision:1},[{...seat,planId:'A2'}])).toMatchObject({amount:null,issue:'收費方案計酬待核對'});
+});

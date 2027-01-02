@@ -1,3 +1,4 @@
+import {courseCompensationTestSchema} from "./helpers/course-compensation-test-schema";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/server/services/course-access",()=>({courseTransaction:vi.fn()}));
 vi.mock("@/lib/feature-gate",()=>({getStoreLimitsByStoreId:vi.fn()}));
@@ -31,6 +32,7 @@ const testDb = () => { if (!db) throw new Error("Explicit test database required
     for (const statement of ddl.split(";").map(s => s.trim()).filter(Boolean)) {
       await testDb().$executeRawUnsafe(statement);
     }
+    await testDb().$executeRawUnsafe(courseCompensationTestSchema());
     const legacyPlan=await testDb().coursePointPlan.create({data:{storeId:"legacy",name:"保留方案",points:10,price:1000,validDays:30}});
     const legacyCard=await testDb().coursePointCard.create({data:{id:"legacy-card",storeId:"legacy",planId:legacyPlan.id,nameSnapshot:"保留卡",remaining:7,expiresAt:new Date("2099-01-01"),requestKey:"legacy"}});
     const legacyRoom=await testDb().courseRoom.create({data:{storeId:"legacy",name:"原教室"}});

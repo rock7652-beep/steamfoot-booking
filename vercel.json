@@ -70,6 +70,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "fix/course-plan-fee-binding-20270102": false,
       "claude/magical-noether-z0lpzx": false,
       "fix/ai-integrated-20270101": false,
       "claude/ai-customer-wording-20270102": false,

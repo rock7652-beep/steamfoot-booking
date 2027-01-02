@@ -1,3 +1,4 @@
+import {courseCompensationTestSchema} from "./helpers/course-compensation-test-schema";
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -13,7 +14,7 @@ import {readMusicItemBalances} from '@/server/services/music-item-cards';
 import {bindMusicLesson} from '@/server/services/music-lesson-periods';
 import {sportsTeachingTemplateId} from '@/server/services/sports-teaching-rule';
 import {lockCourseStore} from '@/server/services/course-store-lock';
-import {reserveParty,transition} from '@/server/beauty/booking';
+import {publicReceipt,reserveParty,transition} from '@/server/beauty/booking';
 import {issueCard} from '@/server/beauty/commerce';
 import {addTaiwanDuration,toLocalDateStr} from '@/lib/date-utils';
 import {sumItemBalances} from '@/lib/item-entitlement';
@@ -72,6 +73,7 @@ let beautyContext:{storeId:string;actor:{storeId:string;userId:string;manager:bo
    const ddl=execFileSync('node_modules/.bin/prisma',['migrate','diff','--from-empty','--to-schema-datamodel',datamodel,'--script'],{encoding:'utf8'});
    for(const sql of ddl.split(';').map(s=>s.trim()).filter(Boolean))await db().$executeRawUnsafe(sql);
   }
+  await db().$executeRawUnsafe(courseCompensationTestSchema());
   await db().$executeRawUnsafe('CREATE TABLE "Store" (id text PRIMARY KEY,"industryModule" text NOT NULL,"operatingStatus" text NOT NULL DEFAULT \'ACTIVE\')');
   await db().$executeRawUnsafe('CREATE TABLE "Customer" (id text,"storeId" text,name text,phone text,"assignedStaffId" text,"mergedIntoCustomerId" text,PRIMARY KEY(id,"storeId"))');
   await db().$executeRawUnsafe('CREATE TABLE "Staff" (id text PRIMARY KEY,"storeId" text,"displayName" text,status text)');
@@ -276,9 +278,12 @@ let beautyContext:{storeId:string;actor:{storeId:string;userId:string;manager:bo
    const ctx={a:actor,u:{role:'OWNER',staffId:null},customerAccess:true,cardAccess:true,financeAccess:true} as unknown as BeautyRosterContext;
    const roster=async()=>loadBeautyRoster(ctx,{groupId:booked.groupId},String(Date.now()));
    const snapshot=async()=>{
-    const [read,cards,services,techs,locations,policy]=await Promise.all([roster(),bdb().beautyCard.findMany({where:{storeId,memberIds:{has:customerId}}}),bdb().beautyService.findMany({where:{storeId}}),bdb().beautyTechnician.findMany({where:{storeId}}),db().courseRoom.findMany({where:{storeId}}),bdb().beautySetting.findUniqueOrThrow({where:{storeId}})]);
+    const [read,cards,services,techs,locations,policy,appointments]=await Promise.all([roster(),bdb().beautyCard.findMany({where:{storeId,memberIds:{has:customerId}}}),bdb().beautyService.findMany({where:{storeId}}),bdb().beautyTechnician.findMany({where:{storeId}}),db().courseRoom.findMany({where:{storeId}}),bdb().beautySetting.findUniqueOrThrow({where:{storeId}}),bdb().beautyAppointment.findMany({where:{storeId,groupId:booked.groupId}})]);
     const withHeld=await Promise.all(cards.map(async card=>({...card,expiresAt:card.expiresAt.toISOString(),closedAt:card.closedAt?.toISOString()??null,held:await bdb().beautyAppointment.count({where:{storeId,cardId:card.id,status:'RESERVED'}})})));
-    return {bookingId,customerId,roster:read.data,dashboard:{storeId,date,now:Date.now(),policy,services,plans:[plan],planSaleCosts:{},cards:withHeld,assignmentStaff:[],techs,locations,customers:[{id:customerId,name:'驗收顧客',phone:'0900000000',lineName:null,_count:{sponsoredCustomers:0}}],access:{financeAccess:true,planAccess:true,customerAccess:true,writeAccess:true},manage:{card:true,collect:true,discount:true,members:true,update:true},customerHealthEnabled:false}};
+    // The native roster derives its selected group and preview rows from the
+    // calendar's real appointment payload, not from the roster snapshot alone.
+    const items=appointments.map(b=>({...publicReceipt(b),serviceId:b.serviceId,buffer:b.buffer,occupiedEndsAt:b.occupiedEndsAt.toISOString(),revision:b.revision,groupId:b.groupId,technicianId:b.technicianId,locationId:b.locationId,cardId:b.cardId,personPhone:b.personPhone,customerId:b.customerId,notes:b.notes,fee:b.fee}));
+    return {bookingId,customerId,roster:read.data,dashboard:{storeId,date,now:Date.now(),policy,services,items,plans:[plan],planSaleCosts:{},cards:withHeld,assignmentStaff:[],techs,locations,customers:[{id:customerId,name:'驗收顧客',phone:'0900000000',lineName:null,_count:{sponsoredCustomers:0}}],access:{financeAccess:true,planAccess:true,customerAccess:true,writeAccess:true},manage:{card:true,collect:true,discount:true,members:true,update:true},customerHealthEnabled:false}};
    };
    const handle=async(name:string,args:unknown[])=>{
     if(name==='beautySnapshot')return snapshot();
@@ -299,14 +304,28 @@ let beautyContext:{storeId:string;actor:{storeId:string;userId:string;manager:bo
     }
     if(name==='beautyAttendance'){
      const input=args[0] as {id:string;revision:number;choice:string};if(input.id!==bookingId||!['ATTENDED','PENDING'].includes(input.choice))throw Error('Wrong beauty attendance');
-     await beautyRun(storeId,tx=>transition(tx,actor,{id:bookingId,revision:input.revision,target:input.choice==='ATTENDED'?'COMPLETED':'RESERVED',reason:'隔離驗收'}));return {success:true};
+     const attended=input.choice==='ATTENDED';
+     await beautyRun(storeId,tx=>transition(tx,actor,{id:bookingId,revision:input.revision,target:attended?'COMPLETED':'RESERVED',reason:'隔離驗收'}));
+     // Independent arithmetic: NT$1000 / 10 services * 50% = NT$50.
+     // Restoration reverses the fee and debit, but retains the reservation.
+     const appointment=await bdb().beautyAppointment.findUniqueOrThrow({where:{id:bookingId}});
+     expect(appointment).toMatchObject({status:attended?'COMPLETED':'RESERVED',debit:attended,fee:attended?50:0});
+     expect(appointment.cardId).toBeTruthy();
+     const card=await bdb().beautyCard.findUniqueOrThrow({where:{id:appointment.cardId!}});
+     expect(card.remaining).toBe(attended?9:10);
+     return {success:true};
     }
     throw Error(`Unexpected beauty action ${name}`);
    };
    results.push(await verifyItemDatabaseUi(handle,'beauty',width,height));
-   expect((await bdb().beautyAppointment.findUniqueOrThrow({where:{id:bookingId}})).status).toBe('RESERVED');
+   const restored=await bdb().beautyAppointment.findUniqueOrThrow({where:{id:bookingId}});
+   expect(restored).toMatchObject({status:'RESERVED',debit:false,fee:0});
    expect((await bdb().beautyCard.aggregate({where:{storeId,memberIds:{has:customerId}},_sum:{remaining:true}}))._sum.remaining).toBe(10);
    const owned=await bdb().beautyCard.findMany({where:{storeId,memberIds:{has:customerId}},select:{id:true}});
+   expect(owned).toHaveLength(1);
+   expect(restored.cardId).toBe(owned[0].id);
+   expect(await bdb().beautyAppointment.count({where:{storeId,cardId:owned[0].id,status:'RESERVED'}})).toBe(1);
+   expect((await roster()).data.roster.find(row=>row.id===bookingId)?.sportsBalance).toMatchObject({remaining:10,available:9});
    expect(await bdb().beautyPayment.count({where:{storeId,cardId:{in:owned.map(card=>card.id)},kind:'SALE'}})).toBe(1);
   }
   writeFileSync('artifacts/item-core-compat/beauty-database-browser-results.json',JSON.stringify(results,null,2));

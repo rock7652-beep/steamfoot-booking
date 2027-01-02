@@ -1,3 +1,4 @@
+import {courseCompensationTestSchema} from "./helpers/course-compensation-test-schema";
 import { installAuditOutboxTestSchema } from "./helpers/audit-outbox-test-schema";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -32,6 +33,7 @@ const db = url ? new PrismaClient({ datasourceUrl: url.toString() }) : null;
     await installAuditOutboxTestSchema(databaseUrl!, db!);
     const ddl = execFileSync("node_modules/.bin/prisma", ["migrate", "diff", "--from-empty", "--to-schema-datamodel", "course-prisma/schema.prisma", "--script"], { encoding: "utf8" });
     for (const sql of ddl.split(";").map(s => s.trim()).filter(Boolean)) await db!.$executeRawUnsafe(sql);
+    await db!.$executeRawUnsafe(courseCompensationTestSchema());
     for (const sql of [
       'CREATE TABLE "Store" (id text PRIMARY KEY,"industryModule" text,"operatingStatus" text NOT NULL DEFAULT \'ACTIVE\')',
       'CREATE TABLE "Customer" (id text PRIMARY KEY,"storeId" text,name text,"mergedIntoCustomerId" text)',

@@ -1,3 +1,4 @@
+import {courseCompensationTestSchema} from "./helpers/course-compensation-test-schema";
 import { installAuditOutboxTestSchema } from "./helpers/audit-outbox-test-schema";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -43,6 +44,7 @@ const transaction = <T>(storeId: string, work: (tx: Prisma.TransactionClient) =>
     await database().$executeRawUnsafe(`SET search_path TO "${schema}"`);
     const ddl = execFileSync("node_modules/.bin/prisma", ["migrate", "diff", "--from-empty", "--to-schema-datamodel", "course-prisma/schema.prisma", "--script"], {encoding: "utf8"});
     for (const sql of ddl.split(";").map(s => s.trim()).filter(Boolean)) await database().$executeRawUnsafe(sql);
+    await database().$executeRawUnsafe(courseCompensationTestSchema());
     // Apply the reviewed migration to the original booking/waitlist shape.
     for (const table of ["CourseBooking", "CourseWaitlistEntry"]) {
       await database().$executeRawUnsafe(`ALTER TABLE "${table}" DROP COLUMN "companionIndex", DROP COLUMN "reserverCustomerId", DROP COLUMN "reserverName", DROP COLUMN "reserverCardId", ALTER COLUMN "customerId" SET NOT NULL`);
