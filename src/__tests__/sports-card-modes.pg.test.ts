@@ -1,3 +1,4 @@
+import {courseCompensationTestSchema} from "./helpers/course-compensation-test-schema";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -40,6 +41,7 @@ const database = () => { if (!db) throw new Error("Explicit isolated database re
     await installAuditOutboxTestSchema(url!, database());
     const ddl = execFileSync("node_modules/.bin/prisma", ["migrate", "diff", "--from-empty", "--to-schema-datamodel", "course-prisma/schema.prisma", "--script"], { encoding: "utf8" });
     for (const sql of ddl.split(";").map(s => s.trim()).filter(Boolean)) await database().$executeRawUnsafe(sql);
+    await database().$executeRawUnsafe(courseCompensationTestSchema());
     // Rehearse the exact additive candidate against the complete generated schema.
     await database().$transaction(async tx=>{
       for(const table of ["CoursePointPlan","CoursePurchase","CoursePointCard"])await tx.$executeRawUnsafe(`ALTER TABLE "${table}" DROP COLUMN "sportsMode", DROP COLUMN "sportsSubjectId", DROP COLUMN "sportsCost", DROP COLUMN "sportsSubjectIds"`);

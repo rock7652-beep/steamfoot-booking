@@ -31,9 +31,12 @@ export function nativePostgresEnv(source,adminUrl){
   // Suites that provision their own database (e.g. brand-line-local-postgres via Docker) cannot reach the
   // owned socket; their gate stays off and they remain BLOCKED rather than weakening the socket guard.
   if(!SELF_PROVISIONED_DB.test(source))for(const [,key]of source.matchAll(/\bprocess\.env\.([A-Z][A-Z0-9_]*_PG_TESTS)\s*===\s*(["'])1\2/g))env[key]='1';
+  // The selected item core suite has two real Chromium+PostgreSQL cases.
+  // Enable their exact isolated QA gate; no other browser or live switches.
+  if(!SELF_PROVISIONED_DB.test(source)&&/\bprocess\.env\.ITEM_CORE_BROWSER_QA\s*===\s*(['"])1\1/.test(source))env.ITEM_CORE_BROWSER_QA='1';
   return env;
 }
-export const enablesOptInSuite=env=>Object.keys(env).some(key=>key.endsWith('_PG_TESTS'));
+export const enablesOptInSuite=env=>Object.keys(env).some(key=>key.endsWith('_PG_TESTS')||key==='ITEM_CORE_BROWSER_QA');
 export async function startPostgres(work,pgBin){
   const data=join(work.path,'pg'),socket=work.env.QA_OWNED_PG_SOCKET;
   if(await work.command(join(pgBin,'initdb'),['-D',data,'-U','postgres','--auth=trust','--no-locale','--encoding=UTF8']))throw Error('POSTGRES_INIT_UNAVAILABLE');
@@ -81,6 +84,14 @@ export async function disposable({source='HEAD',base='origin/main',out=join(root
       const nativeUrl=new URL(work.env.DATABASE_URL);nativeUrl.pathname='/postgres';
       // Existing standalone PG suites own schemas in the disposable admin DB.
       for(const file of present){const env=nativePostgresEnv(readFileSync(join(work.path,'app',file),'utf8'),nativeUrl.toString());Object.assign(work.env,env);serial||=enablesOptInSuite(env);}
+      if(work.env.ITEM_CORE_BROWSER_QA==='1'){
+        // Resolve the CI-installed pinned Chromium before entering the clean HOME.
+        // Only a local binary path is passed into the owned runtime.
+        const {chromium}=await import('playwright');
+        const executable=chromium.executablePath();
+        if(!existsSync(executable))throw Error('ITEM_CORE_CHROMIUM_UNAVAILABLE');
+        work.env.QA_CHROMIUM_PATH=executable;
+      }
     }
     const raw=join(work.path,group+'.json');
     const code=await work.command(process.execPath,[join(root,'node_modules/vitest/vitest.mjs'),'run',...(postgres?['--config','vitest.pg.config.ts']:[]),...present,...(serial?['--no-file-parallelism']:['--maxWorkers=2']),'--testTimeout=15000','--reporter=json','--outputFile='+raw]);

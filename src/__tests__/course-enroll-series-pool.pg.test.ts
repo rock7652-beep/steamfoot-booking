@@ -1,3 +1,4 @@
+import {courseCompensationTestSchema} from "./helpers/course-compensation-test-schema";
 // Production incident (2026-12-24..26 UTC): generating a month of ongoing classes in one transaction held the only pooled
 // connection (connection_limit=1) for the full 15 s; every other query of that instance failed after 10 s with P2024.
 // Generation now commits two lessons at a time. "Add a learner to following lessons" is still one transaction, so it must
@@ -79,6 +80,7 @@ beforeAll(async () => {
   const ddl = new Client({ connectionString: base.toString() });
   await ddl.connect();
   await ddl.query(execFileSync("node_modules/.bin/prisma", ["migrate", "diff", "--from-empty", "--to-schema-datamodel", "course-prisma/schema.prisma", "--script"], { encoding: "utf8" }));
+  await ddl.query(courseCompensationTestSchema());
   await ddl.query(`
     CREATE TABLE "Store" (id text PRIMARY KEY,"industryModule" text DEFAULT 'COURSE',"operatingStatus" text DEFAULT 'ACTIVE',slug text);
     CREATE TABLE "Customer" (id text PRIMARY KEY,"storeId" text,name text,"mergedIntoCustomerId" text,UNIQUE(id,"storeId"));
@@ -201,6 +203,29 @@ it.skipIf(!adminUrl).each([false, true])("adding a learner checks the catalog an
   expect(saved.map(b => b.sessionId).sort()).toEqual(long.sessionIds);
   expect(await direct.coursePointEntry.count({ where: { storeId: STORE, bookingId: { in: saved.map(b => b.id) }, kind: "RESERVE" } })).toBe(card ? 12 : 0);
 }, 30000);
+
+it.skipIf(!adminUrl)("late plan binding captures only missing fee rules in one pooled transaction for the whole series", async () => {
+  const s = await series(4, true);
+  if(!("cardId" in s.input)||!s.input.cardId)throw Error("Missing paid fixture");
+  const card = await direct.coursePointCard.findUniqueOrThrow({where:{id:s.input.cardId}});
+  const sessions = await direct.courseSession.findMany({where:{id:{in:s.sessionIds}}});
+  const initial = {mode:"SHARE",value:60,calculationVersion:3,planRuleVersion:1,planRules:{previous:{mode:"SHARE",value:70}}};
+  await direct.courseCompensationSnapshot.createMany({data:sessions.map(session=>({
+    sessionId:session.id,storeId:STORE,staffId:session.coachId,revision:1,durationMinutes:60,rule:initial,
+  }))});
+  await direct.$executeRaw`INSERT INTO "CourseTeacherCompensationSetting" ("storeId","staffId","subjectRules") VALUES (${STORE},${sessions[0].coachId},${JSON.stringify({[`plan:${card.planId}`]:{mode:"SHARE",value:60}})}::jsonb)`;
+  const result = await enroll(s.input);
+  expect(result.result).toEqual({success:true,count:4});
+  expect(result.queries.filter(q=>q.includes('UPDATE "CourseCompensationSnapshot"'))).toHaveLength(1);
+  const read=()=>direct.courseCompensationSnapshot.findMany({where:{sessionId:{in:s.sessionIds}}});
+  const captured=await read();
+  expect(captured).toHaveLength(4);
+  for(const snap of captured)expect(snap.rule).toEqual({...initial,planRules:{...initial.planRules,[card.planId]:{mode:"SHARE",value:60}}});
+  await direct.$executeRaw`UPDATE "CourseTeacherCompensationSetting" SET "subjectRules"=${JSON.stringify({[`plan:${card.planId}`]:{mode:"SHARE",value:80}})}::jsonb WHERE "storeId"=${STORE} AND "staffId"=${sessions[0].coachId}`;
+  await enroll(s.input);
+  expect(await read()).toEqual(captured);
+  expect(await direct.courseBooking.count({where:{customerId:s.customerId}})).toBe(4);
+},30000);
 
 it.skipIf(!adminUrl)("every new transaction checks the catalog again and writes nothing when it changed", async () => {
   const first = await series(2), second = await series(2);

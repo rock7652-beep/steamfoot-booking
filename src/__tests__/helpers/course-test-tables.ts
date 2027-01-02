@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import {courseCompensationTestSchema} from "./course-compensation-test-schema";
 
 /**
  * The course tables (course-prisma/schema.prisma) in a disposable database whose main schema was created with
@@ -6,8 +7,11 @@ import { execFileSync } from "node:child_process";
  */
 export async function installCourseTables(db: { $queryRawUnsafe: <T>(sql: string) => Promise<T>; $executeRawUnsafe: (sql: string) => Promise<number> }) {
   const [row] = await db.$queryRawUnsafe<{ present: boolean }[]>(`SELECT to_regclass('public."CourseSession"') IS NOT NULL AS present`);
-  if (row?.present) return;
-  const sql = execFileSync("npx", ["prisma", "migrate", "diff", "--from-empty", "--to-schema-datamodel", "course-prisma/schema.prisma", "--script"],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  for (const statement of sql.split(/;\s*\n/).map((s) => s.replace(/^--.*$/gm, "").trim()).filter(Boolean)) await db.$executeRawUnsafe(statement);
+  if (!row?.present) {
+    const sql = execFileSync("npx", ["prisma", "migrate", "diff", "--from-empty", "--to-schema-datamodel", "course-prisma/schema.prisma", "--script"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    for (const statement of sql.split(/;\s*\n/).map((s) => s.replace(/^--.*$/gm, "").trim()).filter(Boolean)) await db.$executeRawUnsafe(statement);
+  }
+  // SQL-managed compensation settings are not part of either generated Prisma datamodel.
+  await db.$executeRawUnsafe(courseCompensationTestSchema().replace("CREATE TABLE","CREATE TABLE IF NOT EXISTS"));
 }
