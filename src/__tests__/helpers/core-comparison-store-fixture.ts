@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import manifest from "../../../scripts/qa/brand-ai-quality/core-comparison-cases.json";
 import corpus from "../fixtures/store-service-cases.json";
-import { comparisonStoreCases, FOCUS_STORE_IDS, naturalSlotFollowUp, type StoreComparisonCase } from "../../../scripts/qa/brand-ai-quality/core-comparison-store";
+import { comparisonStoreCases, FOCUS_STORE_IDS, naturalSlotFollowUp, wordingCases, type StoreComparisonCase } from "../../../scripts/qa/brand-ai-quality/core-comparison-store";
 import { realConversation, realModelRequested, type RealTurn } from "./store-ai-real-model";
 
 export const comparisonStoreRows = comparisonStoreCases(manifest, corpus);
@@ -23,8 +23,8 @@ export function registerComparisonStore(
   if (!real && !dry) return;
   // The fixed 20 stay the release set; the extra wording runs as a free seed check, and in a focused recheck that names it.
   const focus = real && process.env.INTEGRATED_FOCUS === "true";
-  const rows = focus ? [...comparisonStoreRows, naturalSlotFollowUp()].filter(x => FOCUS_STORE_IDS.includes(x.id))
-    : dry ? [...comparisonStoreRows, naturalSlotFollowUp()] : comparisonStoreRows;
+  const extended = [...comparisonStoreRows, naturalSlotFollowUp(), ...wordingCases()];
+  const rows = focus ? extended.filter(x => FOCUS_STORE_IDS.includes(x.id)) : dry ? extended : comparisonStoreRows;
   for (const row of rows.filter(x => modules.includes(x.module))) {
     it(`${real ? "real model: core comparison" : "core comparison seed"} ${row.id}`, async () => {
       const fixture = await prepare(row);

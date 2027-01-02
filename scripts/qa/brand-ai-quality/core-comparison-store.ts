@@ -41,13 +41,19 @@ export function comparisonStoreCases(manifest: {cases: ManifestCase[]}, corpus: 
   });
 }
 
-/** The approved focused recheck: the four cases #5207 did not pass. Six rounds each, as the failures were one or two in three. */
-export const FOCUS_ROUNDS = 6;
-export const FOCUS_BRAND_IDS = ["B06", "B08"];
-export const FOCUS_STORE_IDS = ["S16", "S19"];
+/** The approved focused recheck (2027-01-02): wording of lookups and moves, the emergency rule and public parking. Store only. */
+export const FOCUS_ROUNDS = 3;
+export const FOCUS_STORE_IDS = ["S01", "S07", "S10", "S13", "S19", "S06W", "S07M"];
+const extra = (id: string, verified: boolean, messages: string[]): StoreComparisonCase => {
+  const payload = { id, module: "steamfoot" as const, channel: "LINE" as const, verified, messages };
+  return { ...payload, inputSha256: createHash("sha256").update(JSON.stringify(payload)).digest("hex") };
+};
+/** Everyday wordings that no fixed keyword covers. Not part of the fixed 20. */
+export const wordingCases = (): StoreComparisonCase[] => [
+  extra("S06W", false, ["那週六呢？"]),
+  extra("S07M", true, ["請把我明天的預約移到 16:00", "沒錯，就麻煩你了"]),
+];
 /** Two real turns: the first reply's own read, not a seeded one, must lead the second to read again. Not one of the fixed 20. */
 export function naturalSlotFollowUp(): StoreComparisonCase {
-  const payload = { id: "S07N", module: "steamfoot" as const, channel: "LINE" as const, verified: true,
-    messages: ["明天晚上7點可以嗎", "那還有空位嗎？"] };
-  return { ...payload, inputSha256: createHash("sha256").update(JSON.stringify(payload)).digest("hex") };
+  return extra("S07N", true, ["明天晚上7點可以嗎", "那還有空位嗎？"]);
 }
