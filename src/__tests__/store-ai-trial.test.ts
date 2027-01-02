@@ -894,17 +894,27 @@ it("limits LINE drafts at generation and rejects overflow without clipping price
   expect(() => parse(text.replace("499","599"))).toThrow("UNAPPROVED_PRICE");
 });
 
-it.each(["", "今天"])("does not execute an unsolicited capacity call with a model-generated date (%s)", async prefix => {
+it.each(["那週六呢？", "1/9 呢", "下禮拜那天", "那晚一點的呢"])("lets the model check capacity for a contextual reply: %s", async message => {
   const { toLocalDateStr } = await import("@/lib/date-utils");
-  const transport = reply(answer("請立即打 119。", {sourceIds:["store"]}))
-    .mockResolvedValueOnce(toolCall("get_available_slots", {date:toLocalDateStr()}));
-  const {db} = fakeDb();
-  const result = await runStoreAiTrial({storeId:"s1", actorUserId:"u1", database:db, env, transport,
-    message:prefix + "肩膀痠、頭重，突然單側無力、走路不穩，可以蒸足嗎？",
-    recent:[{speaker:"user",text:"明天有位嗎？"},{speaker:"assistant",text:"明天還有空位。"}]});
-  expect(aiCallableTools(String(transport.mock.calls[0][1]?.body))).not.toContain("get_available_slots");
-  expect(slots).not.toHaveBeenCalled();
+  const date = toLocalDateStr();
+  slots.mockClear(); slots.mockResolvedValue({slots:[{startTime:"18:00",available:2}]});
+  const transport = reply(answer("18:00 還有名額。", {sourceIds:["tool-availability"]}))
+    .mockResolvedValueOnce(toolCall("get_available_slots", {date}));
+  const result = await runStoreAiTrial({storeId:"s1", actorUserId:"u1", database:fakeDb().db, env, transport, message,
+    recent:[{speaker:"user",text:"想預約，請問哪天方便？"},{speaker:"assistant",text:"請問您想約哪一天？"}]});
+  expect(aiCallableTools(String(transport.mock.calls[0][1]?.body))).toContain("get_available_slots");
+  expect(slots).toHaveBeenCalledWith("s1",date,{customer:true,allowPast:false});
   expect(result.outcome).toBe("ANSWER");
+});
+
+it("keeps the emergency rule as the model's instruction and never forces a capacity read on it", async () => {
+  const transport = reply(answer("請立即打 119。", {sourceIds:["store"]}));
+  await runStoreAiTrial({storeId:"s1", actorUserId:"u1", database:fakeDb().db, env, transport,
+    message:"肩膀痠、頭重，突然單側無力、走路不穩，可以蒸足嗎？",
+    recent:[{speaker:"user",text:"明天有位嗎？"},{speaker:"assistant",text:"明天還有空位。",checkedSlots:true}]});
+  const body = String(transport.mock.calls[0][1]?.body);
+  expect(body).toContain("優先打119，不邀約、不查名額");
+  expect(JSON.parse(body).tool_choice).not.toEqual({type:"function",name:"get_available_slots"});
 });
 
 it("retains a date in unanswered customer fragments without borrowing one from a prior answer", async () => {
