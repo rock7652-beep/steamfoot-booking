@@ -2,21 +2,10 @@ import "server-only";
 import { addTaiwanDuration, isAnalysisDate, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import type { AiButlerSettings } from "@/lib/ai-butler-settings";
 import type { AiDialogueTool } from "./brand-ai-provider";
-import { storeAiClockTimes } from "./store-ai-customer-habits";
 import { computeDaySlots } from "./day-slot-availability";
 
-// A model-supplied date alone is not a reason to read capacity. Only the
-// current customer turn (including unanswered fragments) supplies the scope.
+// A follow-up on slots already read this conversation is read again first; the model decides every other lookup.
 const slotTerms = ["時段", "名額", "空位", "空檔", "有位", "有空"];
-function hasAvailabilityScope(turn: string) {
-  const text = turn.normalize("NFKC");
-  return [...slotTerms, "幾點", "何時", "哪天", "什麼時候", "預約", "訂位", "改期", "加人"]
-    .some(unit => text.includes(unit)) || storeAiClockTimes(text).size > 0 ||
-    text.split("\n").some(part => {
-      const day = part.trim();
-      return isAnalysisDate(day) || ["今天", "今日", "明天", "明日", "後天", "早上", "上午", "下午", "晚上"].includes(day);
-    });
-}
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 export const STORE_AI_AVAILABILITY_DAYS = 62;
@@ -33,7 +22,6 @@ export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "
       name: "get_available_slots",
       // The previous reply's own read is the evidence of a follow-up, never the wording of its date. Seats change, so read again.
       firstRead: checkedLastReply && !!customerTurn && slotTerms.some(term => customerTurn.includes(term)),
-      disabled: customerTurn !== undefined && !hasAvailabilityScope(customerTurn),
       description: "查詢某天（台灣日期）可預約時段，已計入加開、公休與截止，勿從每週營業時間推測。seatsLeft 是扣除所有既有預約（含顧客自己的預約）後還能再加的位數，原時段加人只比較新增人數。",
       parameters: {
         type: "object",

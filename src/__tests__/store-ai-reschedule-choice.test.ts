@@ -1,8 +1,8 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { StoreAiSession } from "@/server/services/store-ai-operation";
 import { guardStoreAiRescheduleChoice, offeredWithoutHeldReschedule } from "@/server/services/store-ai-reschedule-choice";
 
-const original = { bookingId: "booking", date: "2026-12-09", time: "01:00", confirm: true };
+const original = { bookingId: "booking", date: "2026-12-09", time: "01:00", request: "MOVE", confirm: true };
 const alternative = { ...original, time: "00:00" };
 const tool = (name: string, reply: object = { executed: true }) => ({
   name, description: "", parameters: {}, sourceId: name, run: vi.fn(async () => ({ text: JSON.stringify(reply) })),
@@ -84,4 +84,50 @@ it("offers only what answers the result in the turn that holds the reschedule ju
   expect(offer("不要改 16:00，17:00 有位嗎？", previous)).toContain("get_available_slots");
   expect(offer("改到 17:00 可以嗎？", previous)).toEqual(names);
   expect(offer("不要兩位了，改成一位", "您的預約是兩位。")).toEqual(names);
+});
+
+describe("the model reads the wording; the server checks the facts", () => {
+  const say = async (message: string, args: object = {}, session: StoreAiSession = { turn: 3 }, reply: object = { executed: true }) => {
+    const candidate = tool("reschedule_booking", reply);
+    const input = { bookingId: "booking", date: "2027-01-03", time: "16:00", request: "MOVE", confirm: true, ...args };
+    const result = JSON.parse((await guardStoreAiRescheduleChoice(candidate, session, message).run(input)).text);
+    return { result, sent: (candidate.run.mock.calls as unknown[][])[0]?.[0] as { confirm: boolean } | undefined };
+  };
+
+  it("moves at once on a plain change instruction that names the time", async () =>
+    expect((await say("改到 1/3 16:00")).sent).toMatchObject({ confirm: true }));
+
+  // The last one is a status question the model misread as a move: at most a preview, never a write.
+  it.each(["請把我的預約移到 2027-01-03 16:00", "幫我換成 1/3 下午四點", "1/3 16:00 好了，麻煩調一下", "原本 14:00 的挪到 16:00", "請確認 16:00 那筆改期的進度",
+    "改到週六同一個時間", "跟上次一樣就好，幫我換", "可以移到 1/3 16:00 嗎？", "移到 16:00 或是 17:00"])(
+    "understands any other wording, but previews and asks first: %s", async message => {
+      const { result, sent } = await say(message, {}, { turn: 3 }, { executed: false, preview: true });
+      expect(sent).toMatchObject({ confirm: false });
+      expect(result).toMatchObject({ executed: false, needsCustomerConfirmation: true });
+    });
+
+  it.each([["現在改到 16:00 了嗎", "ASK"], ["16:00 先讓我想想", "HOLD"], ["移到 16:00", undefined], ["不要改到 16:00", "MOVE"], ["先別改，16:00 有點趕", "MOVE"]])(
+    "never touches the booking for %s (%s)", async (message, request) => {
+      const { result, sent } = await say(message, { request });
+      expect(sent).toBeUndefined();
+      expect(result).toMatchObject({ error: "REVIEW_REQUIRED", bookingChanged: false });
+    });
+
+  it("accepts the same exact preview confirmed in any wording, never another slot", async () => {
+    const session = (): StoreAiSession => ({ turn: 3, pendingBooking: { bookingId: "booking", date: "2027-01-03", time: "16:00", people: 2, kind: "RESCHEDULE", turn: 2, at: Date.now() } });
+    expect((await say("沒問題，就這樣安排", {}, session())).sent).toMatchObject({ confirm: true });
+    expect((await say("沒問題，就這樣安排", { time: "17:00" }, session())).sent).toMatchObject({ confirm: false });
+    expect((await say("先不要改", {}, session())).sent).toBeUndefined();
+  });
+
+  it("after a full slot, previews the customer's own alternative and still refuses a vague reply or a list", async () => {
+    const session = (): StoreAiSession => ({ turn: 3, pendingRescheduleChoice: { bookingId: "booking", at: Date.now() } });
+    expect((await say("那移到下午四點", {}, session())).sent).toMatchObject({ confirm: false });
+    expect((await say("改到 2027-01-03 16:00", {}, session())).sent).toMatchObject({ confirm: true });
+    for (const message of ["好，麻煩幫我改", "16:00、17:00 都可以", "移到 17:00"]) {
+      const { result, sent } = await say(message, {}, session());
+      expect(sent).toBeUndefined();
+      expect(result.error).toBe("RESCHEDULE_SLOT_CHOICE_REQUIRED");
+    }
+  });
 });
