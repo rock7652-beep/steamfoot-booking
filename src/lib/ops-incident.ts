@@ -1,4 +1,5 @@
 import {isDefect,type RunFailure} from "./ops-run";
+import {FEATURE_EXPIRED,featureExpiryLabel,featureOfSource} from "./feature-expiry";
 import {playbooks,type OpsCause,type Playbook} from "./ops-playbook";
 
 export const firstCase = {
@@ -36,16 +37,19 @@ export const labels:Record<string,string>={
   DB_CONNECTION:"資料庫連線",AUTH:"登入驗證",PERMISSION:"權限檢查",UNKNOWN:"待分類",
   LINE_QUOTA:"LINE 每月額度已用完",FAILED:"發送失敗",ERROR:"服務錯誤",
   OPERATION_CLAIM:"宣稱已操作但無紀錄",UNAPPROVED_PRICE:"報出未核准價格",AI_CHECK:"回覆未通過檢查",
+  FEATURE_EXPIRED:"已到期",
 };
 const jobs:Record<string,string>={
   reminders:"每日提醒","course-coach-notifications":"教師通知","plan-activation-notifications":"方案開通通知","marketing-usage":"行銷用量",
   "session-balance-retry":"剩餘堂數通知","daily-action-digest":"每日待辦摘要","store-manager-report":"店長日報","human-support-reminders":"真人客服提醒",
   "incomplete-service-reminders":"未完成服務提醒","trial-care":"關懷訊息","operation-audit-retry":"維運檢查","audit-retention":"操作紀錄保存",
   "beauty-notifications":"美業通知","customer-messages":"顧客訊息","brand-ai-memory-cleanup":"AI 記憶清理",
+  "feature-expiry":"功能到期檢查","feature-expiry-notice":"功能到期通知",
 };
 export function opsTitle(r:Pick<OpsRow,"source"|"code">){
   const label=labels[r.code]??"待核對";
   if(r.code==="LINE_QUOTA"||r.code==="CALENDAR"||r.code==="AUDIT")return label;
+  if(r.code===FEATURE_EXPIRED)return `${featureExpiryLabel(featureOfSource(r.source))} · ${label}`;
   const source=r.source.startsWith("排程 · ")?jobs[r.source.slice(5)]??r.source.slice(5):r.source;
   return `${source} · ${label}`;
 }
