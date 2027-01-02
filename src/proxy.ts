@@ -318,7 +318,7 @@ const authenticatedProxy = auth((req: NextRequest & { auth: { user?: SessionUser
     }
 
     // ── 分店 public routes (登入/註冊/開通/忘記密碼/LINE 推薦中繼/LIFF 入口) ──
-    const storePublicPrefixes = ["/register", "/activate", "/forgot-password", "/reset-password", "/line-entry", "/liff"];
+    const storePublicPrefixes = ["/register", "/activate", "/forgot-password", "/reset-password", "/line-entry", "/liff", "/parking"];
     const isStorePublic = storePublicPrefixes.some(
       (p) => subPath === p || subPath.startsWith(p + "/")
     );

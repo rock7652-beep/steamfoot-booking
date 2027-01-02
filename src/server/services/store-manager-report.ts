@@ -80,7 +80,7 @@ export type StoreManagerReport = {
     unresolved?: { count: number; names: string[]; items?: ReportUnresolvedItem[] };
     /** M5 K5 知識缺口: gaps several customers met (merged by topic), and yesterday's replies that failed the fact
      * checks (reasoning) or whose lookups failed (tools). Absent when there is nothing worth the store's attention. */
-    knowledge?: { gaps: KnowledgeGapItem[]; reasoning: number; toolErrors: number; publicLookup?: { found: number; unavailable: number } } } | null;
+    knowledge?: { gaps: KnowledgeGapItem[]; reasoning: number; toolErrors: number } } | null;
   attention: string[];
   /** E3 顧客經營待關懷人數（與顧客經營頁同一判斷）。null: 讀取失敗；absent: 功能未開放或本模組不提供（美業）。 */
   carePending?: CarePendingSummary | null;
@@ -322,7 +322,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       WHERE r."storeId" = ${storeId} AND r.status = 'DONE' AND r.category <> ${MEMBER_LOGIN_REVIEW_CATEGORY} AND r."statusChangedAt" >= ${y.start} AND r."statusChangedAt" <= ${y.end}`.then((rows) => rows[0])),
     // A reply LINE did not deliver is not service the customer received (Codex P2).
     safe("ai", () => database.$queryRaw<{ turns: bigint | number; answered: bigint | number; undelivered: bigint | number; images: bigint | number;
-      reasoning: bigint | number; tool_errors: bigint | number; public_found: bigint | number; public_unavailable: bigint | number }[]>`
+      reasoning: bigint | number; tool_errors: bigint | number }[]>`
       SELECT COUNT(*) AS turns,
         -- M5 K5: a reply the fact checks rejected every time (the customer got the safe fallback), and turns with a failed lookup
         -- (an operation skipped because a person took over is a safety hold, not a failure; Codex #1706).
@@ -333,8 +333,6 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
             AND COALESCE(t->>'held', 'false') <> 'true')) AS tool_errors,
         COUNT(*) FILTER (WHERE outcome = 'ANSWER' AND (diagnostics->>'delivered' = 'true' OR
           (channel = 'LINE' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false'))) AS answered,
-        COUNT(*) FILTER (WHERE diagnostics->>'publicLookup' = 'found' AND outcome = 'ANSWER' AND diagnostics->>'delivered' = 'true') AS public_found,
-        COUNT(*) FILTER (WHERE diagnostics->>'publicLookup' IN ('not_found', 'unavailable') AND outcome = 'ANSWER' AND diagnostics->>'delivered' = 'true') AS public_unavailable,
         COUNT(*) FILTER (WHERE diagnostics->>'delivered' = 'false') AS undelivered,
         COUNT(*) FILTER (WHERE diagnostics->>'image' = 'true') AS images
       FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel IN ('LINE', 'MSGR') AND "createdAt" >= ${y.start} AND "createdAt" <= ${y.end}`.then((rows) => rows[0])),
@@ -403,10 +401,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     (gapRows.some(row => row.kind === "adopted") && gapRows.some(row => row.kind === "knowledge")))
     ? knowledgeGapItems(gapRows, y.start, await safe("ai-gap-knowledge", () => storeKnowledgeSources(storeId, reportModule, database)) ?? []) : [];
   const reasoning = num(ai?.reasoning), toolErrors = num(ai?.tool_errors);
-  const publicFound = num(ai?.public_found), publicUnavailable = num(ai?.public_unavailable);
-  const publicLookup = publicFound || publicUnavailable ? { found: publicFound, unavailable: publicUnavailable } : null;
-  const knowledge = gaps.length || reasoning >= REPORT_ERROR_MIN || toolErrors >= REPORT_ERROR_MIN || publicLookup
-    ? { gaps, reasoning, toolErrors, ...(publicLookup ? { publicLookup } : {}) } : null;
+  const knowledge = gaps.length || reasoning >= REPORT_ERROR_MIN || toolErrors >= REPORT_ERROR_MIN ? { gaps, reasoning, toolErrors } : null;
   const report: StoreManagerReport = {
     module: reportModule,
     yesterday: { date: yesterday, revenue: metrics.revenue, visits: metrics.visits, day: metrics.day },
@@ -502,11 +497,6 @@ function knowledgeLines(k: NonNullable<NonNullable<StoreManagerReport["ai"]>["kn
     else if (g.kind === "found") lines.push(`・後台已有｜${topic}問到，「${oneLine(g.source ?? "門市資料")}」已有相關資料，AI 未答完整`,
       `${NEXT_STEP}${g.adopted ? `新版資料已被 ${g.adopted} 位通路聯絡人的後續回覆引用，尚未確認缺口已解決；` : ""}不需補填；已列入 AI 改善，內容不清楚時可在原設定頁補充說明`);
     else lines.push(`・權限限制｜${topic}想請 AI 協助，AI 工作權限未開放`, `${NEXT_STEP}需要時在 AI 數位管家設定的「工作權限」開啟`);
-  }
-  if (k.publicLookup) {
-    const { found, unavailable } = k.publicLookup;
-    if (found) lines.push(`・公開資訊｜${found} 輪查得有來源的資料並完成客服回覆（不等於問題已解決）`);
-    if (unavailable) lines.push(`・公開資訊｜${unavailable} 輪查詢未取得可用結果`, `${NEXT_STEP}反覆發生時，優先補充門市核實的交通或周邊資訊`);
   }
   if (k.reasoning >= REPORT_ERROR_MIN) lines.push(`・推理錯誤｜今日 ${k.reasoning} 輪回覆未通過金額、連結或操作核對，已改送保守回覆`,
     `${NEXT_STEP}不需處理；已列入 AI 改善`);

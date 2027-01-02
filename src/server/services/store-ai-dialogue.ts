@@ -6,7 +6,6 @@ import { AI_CUSTOMER_REPLY_CHARS, AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { parseStoreAiToolResult, storeAiToolFact } from "./store-ai-tool-facts";
-import { publicLocationLinks, publicLocationReply, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL } from "./store-ai-public-lookup";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
 import { claimsBacked, claimTotals, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, onDay, parseOperations, recordEvidence, totalsBacked, type Evidence, type OperationIntent } from "./store-customer-request-operations";
@@ -203,12 +202,6 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
 // The whole link as written, Unicode included (a Unicode hostname is still a link that must be approved).
 const URL = /https?:\/\/[^\s)）」』]+/g;
-// Layout only: a bullet or list number that starts a line, and a [n] pointing at a listed source.
-const LIST_MARKER = /^[ \t]*(?:[-*•・][ \t]*|\d{1,2}[.)、](?!\d)[ \t]*)/gmu;
-const SOURCE_REF = /\[(\d{1,2})\]/g;
-/** One statement without list layout, source references or the provider's trailing (domain) tag; the words stay as written. */
-const withoutLayout = (line: string) => line.replace(LIST_MARKER, "").replace(SOURCE_REF, "")
-  .replace(/[（(][a-z0-9-]+(?:\.[a-z0-9-]+)+[)）]/gi, "").trim();
 
 /**
  * A link is approved when it appears in the corpus as written, or when it is an approved link followed directly by
@@ -316,7 +309,7 @@ function claimsMemorySaved(text: string) {
 const INTERNAL_TERM = /核准(?:資料|資訊|來源|知識)|approvedKnowledge|sourceIds?\b|storePreference|recentConversation|knowledge-index|line-guidance/i;
 // Only the AI's own tool names: store contacts such as 「@warm_steam」 or 「customer_service@…」 are not internal (Codex P2).
 export const STORE_AI_TOOL_NAMES = ["book_appointment", "change_booking_people", "forget_memory", "get_available_slots", "get_course_catalog", "get_course_schedule", "get_beauty_available_times", "get_my_beauty_bookings", "get_my_beauty_plans", "get_beauty_reschedule_times",
-  "get_my_bookings", "get_my_course_balance", "get_my_course_bookings", "get_my_entitlements", "get_store_knowledge", STORE_PUBLIC_LOOKUP_TOOL, "move_some_people", "relay_customer_request", "remember_preference", "report_cannot_attend",
+  "get_my_bookings", "get_my_course_balance", "get_my_course_bookings", "get_my_entitlements", "get_store_knowledge", "move_some_people", "relay_customer_request", "remember_preference", "report_cannot_attend",
   "report_late_arrival", "request_booking_change", "request_human_support", "reschedule_booking"] as const;
 const TOOL_NAME = new RegExp(`(?<![\\w@.])(?:${STORE_AI_TOOL_NAMES.join("|")})(?![\\w@])`);
 // A reply that only promises to look something up ("我幫您查詢一下", "請稍候") and stops there: the AI cannot reply
@@ -462,16 +455,9 @@ export function parseStoreDialogue(
   // approved values (AI Native Framework C; a customer-sent poster cannot authorise 「體驗 NT$99」).
   // What the customer said or sent (an image, a remembered preference) is never an approved fact or price.
   // Messages kept while a person held the conversation are the customer's words too (conversation context).
-  const external = [...toolResults].reverse().find(s => s.id === STORE_PUBLIC_LOOKUP_SOURCE && s.title === STORE_PUBLIC_LOOKUP_TOOL && readPublicLocationResult(s.text).status === "found");
-  const publicResult = external ? readPublicLocationResult(external.text) : null;
-  const corpus = sources.filter((s) => ![CUSTOMER_IMAGE_SOURCE_ID, STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID, STORE_AI_CONTEXT_SOURCE_ID, STORE_PUBLIC_LOOKUP_SOURCE].includes(s.id))
+  const corpus = sources.filter((s) => ![CUSTOMER_IMAGE_SOURCE_ID, STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID, STORE_AI_CONTEXT_SOURCE_ID].includes(s.id))
     .map((s) => s.text).join("\n");
-  for (const url of text.match(URL) ?? []) if (!storeAiLinkApproved(url, corpus)
-    && !(publicResult?.status === "found" && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) && publicResult.citations.some(c => c.url === url))) throw Error("UNAPPROVED_URL");
-  const lookup = publicResult?.status === "found" && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? publicResult : null;
-  // External figures never enter the store price list or contribute to its totals.
-  // A quoted rate must preserve its entire independently sourced statement, including subject and unit.
-  const citedStatements = new Set(lookup?.summary.split(/[。！？\n]/u).map(withoutLayout));
+  for (const url of text.match(URL) ?? []) if (!storeAiLinkApproved(url, corpus)) throw Error("UNAPPROVED_URL");
   const approvedAmounts = amounts(corpus);
   const customerAmounts = amounts(customerStatements);
   const budgets = customerBudgets(customerStatements);
@@ -495,9 +481,6 @@ export function parseStoreDialogue(
     // 預算 elsewhere in the clause (「預算方案的體驗價 NT$500」) is not that attribution (Codex P2).
     if (budgets.has(amount) && (BUDGET_BEFORE.test(before) || BUDGET_AFTER.test(after)
       || (LIMIT_AFTER.test(after) && !/[價費]/.test(before)))) continue;
-    const line = text.slice(0,at).split(/[。！？\n]/u).pop()! + text.slice(at).split(/[。！？\n]/u)[0];
-    if (citedStatements.has(withoutLayout(line)) && !/本店|店內|我們|體驗|方案|課程|會員/.test(line)
-        && /[\p{L}]{2}/u.test(line.slice(0, line.indexOf(match[0])))) continue;
     throw Error("UNAPPROVED_PRICE");
   }
   const approvedContacts = contacts(corpus);
@@ -535,20 +518,8 @@ export function parseStoreDialogue(
   if (HANDOVER_CLAIM.test(text) && !toolResults.some((s) => s.receipt?.handedOver === true)) throw Error("OPERATION_CLAIM");
   if (claimsMemorySaved(text) && !toolResults.some(s => s.title === "remember_preference" && s.receipt?.saved === true)) throw Error("OPERATION_CLAIM");
   if (MEMORY_DELETED_CLAIM.test(text) && !toolResults.some(s => s.title === "forget_memory" && s.receipt?.deleted === true)) throw Error("OPERATION_CLAIM");
-  if (publicResult?.status === "found" && publicResult.specificPlaceUnverified &&
-      !/(?:未|無法|不能|尚無|沒有|查不到|查無).{0,10}(?:確認|核實|核對|查到|資料|費率|收費|資訊)/u.test(text)) throw Error("INVALID_TEXT");
-  if (publicResult?.status === "found") {
-    // List numbers and references to the sources listed below the reply are layout, not claimed figures.
-    const sourceCount = lookup?.citations.length ?? 0;
-    const numeric = (v: string) => v.normalize("NFKC").replace(URL, "").replace(LIST_MARKER, "")
-      .replace(SOURCE_REF, (ref, n) => Number(n) >= 1 && Number(n) <= sourceCount ? "" : ref).match(/\d+(?:[.,:]\d+)*/g) ?? [];
-    const knownNumbers = new Set([...numeric(lookup?.summary ?? ""), ...numeric(corpus)]);
-    for (const n of numeric(text)) if (!knownNumbers.has(n) && !totals.has(n)) throw Error("INVALID_TEXT");
-  }
-  const links = lookup && publicLocationLinks(lookup, text);
-  const reply = links ? `${text}\n\n${links}` : text;
-  if (reply.length > AI_CUSTOMER_REPLY_CHARS) throw Error("INVALID_TEXT");
-  return { text: reply, sourceIds: cited, simulatedAction };
+  if (text.length > AI_CUSTOMER_REPLY_CHARS) throw Error("INVALID_TEXT");
+  return { text, sourceIds: cited, simulatedAction };
 }
 
 export function storeDialogueInstructions(settings: AiButlerSettings, storeName: string, channel: "TRIAL" | "LINE" | "MSGR" = "TRIAL", steamfoot = false, careTurn = false) {
@@ -605,28 +576,12 @@ export function storeDialogueDomain(
   // Each tool also carries its partial-result fact summary (B), written once in store-ai-tool-facts.ts.
   const canMutate = (tool: AiDialogueTool) => !tool.referenceOnly && tool.kind !== "query";
   tools = tools.map((tool) => ({ ...tool, summarize: tool.summarize ?? storeAiToolFact(tool.name),
-    run: async (args, context) => {
+    run: async (args) => {
       const writes = canMutate(tool);
       // A write that failed midway may still have committed: counted as done (outcome unknown).
-      const out = await tool.run(args, context).catch((error) => { if (writes) captured.wrote = true; throw error; });
+      const out = await tool.run(args).catch((error) => { if (writes) captured.wrote = true; throw error; });
       captured.results.push(out.text); captured.calls.push({ name: tool.name, text: out.text });
       if (writes && wroteSomething(out.text)) captured.wrote = true;
-      // The provider closes all tools before the model reads external evidence.
-      if (tool.name === STORE_PUBLIC_LOOKUP_TOOL) {
-        const location = readPublicLocationResult(out.text);
-        if (location.status === "found") {
-          const sourceRefs = new Map(location.citations.map(({url}, index) => [url, index + 1]));
-          return { ...out, text: JSON.stringify({ status: "found",
-            ...(location.partial ? { partial: true } : {}),
-            ...(location.specificPlaceUnverified ? { specificPlaceUnverified: true } : {}),
-            sourcesAttachedBySystem: true,
-            quoting: "費率、金額整句照抄 summary，不改寫、不合併；未列的數字不寫。",
-            externalEvidence: (location.blocks ?? [location]).map(({summary, citations}) => ({
-              summary, sourceRefs: citations.map(({url}) => sourceRefs.get(url)),
-            })),
-          }) };
-        }
-      }
       return out; } }));
   const sources = settings.styleNote
     ? [...knowledge.sources, { id: "storePreference", title: "店家服務方式偏好", url: "", text: settings.styleNote }]
@@ -673,13 +628,7 @@ export function storeDialogueDomain(
     parse: (output, list, profile, statements) => {
       let answer;
       try {
-        // Only restore the actual lookup receipt if the provider still includes this tool in the current evidence.
-        const found = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL &&
-          readPublicLocationResult(c.text).status === "found");
-        const withPublicReceipt = found && list.some(s => s.id === STORE_PUBLIC_LOOKUP_SOURCE && s.title === STORE_PUBLIC_LOOKUP_TOOL)
-          ? [...list, { id: STORE_PUBLIC_LOOKUP_SOURCE, title: STORE_PUBLIC_LOOKUP_TOOL, url: "", text: found.text }]
-          : list;
-        answer = parseStoreDialogue(output, withPublicReceipt, statements, tools.length > 0, channel !== "TRIAL");
+        answer = parseStoreDialogue(output, list, statements, tools.length > 0, channel !== "TRIAL");
       } catch (error) {
         // A reply that misquotes a total: if no answer passes, the fallback states the verified totals instead (the
         // shared partial-result summary), never the model's number.
@@ -694,15 +643,8 @@ export function storeDialogueDomain(
       return { text: answer.text, sourceIds: answer.sourceIds, profile };
     },
   };
-  const fallbackText = (partial: string[] = []) => {
-    const facts = [...new Set([...captured.verified ?? [], ...partial])];
-    const external = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL && readPublicLocationResult(c.text).status === "found");
-    // No validated answer exists here: give the customer the sourced findings themselves, not bare links.
-    // Never present a second answer or lose an operation receipt on validation failure.
-    if (external && !facts.length && captured.calls.every(c => c.name === STORE_PUBLIC_LOOKUP_TOOL))
-      return publicLocationReply(readPublicLocationResult(external.text)) ?? "";
-    return storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"), facts);
-  };
+  const fallbackText = (partial: string[] = []) => storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"),
+    [...new Set([...captured.verified ?? [], ...partial])]);
   return { domain, captured, fallbackText };
 }
 

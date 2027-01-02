@@ -17,6 +17,7 @@ const STORE_PUBLIC_PREFIXES = [
   "/reset-password",
   "/line-entry",
   "/liff",
+  "/parking",
 ];
 
 const CUSTOMER_PREFIXES = [

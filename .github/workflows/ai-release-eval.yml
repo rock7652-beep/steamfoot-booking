@@ -61,10 +61,6 @@ on:
         description: Candidate-only #1819 recheck of 11 cases, three rounds, at most US$0.20 (not release acceptance)
         type: boolean
         default: false
-      core_focus:
-        description: Candidate-only #1805 S10 and S13 parking evidence recheck (not release acceptance)
-        type: boolean
-        default: false
       store_full_only:
         description: Run only the full-slot reschedule case and skip brand evaluation
         type: boolean
@@ -79,7 +75,7 @@ concurrency:
 
 jobs:
   release-eval:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only && !inputs.admission_only && !inputs.core_focus && !inputs.integrated_once && !inputs.integrated_focus
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only && !inputs.admission_only && !inputs.integrated_once && !inputs.integrated_focus
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.core_comparison && 55 || 30 }}
     environment: steamfoot-ai-quality
@@ -171,7 +167,7 @@ jobs:
   # LINE or key. Call and cost caps are checked before every model request; conversations are sealed to the
   # reviewer key and the public log has counts only.
   store-ai-real-model:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && (!inputs.guides_only || inputs.core_focus)
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.guides_only
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.core_comparison && 55 || 30 }}
     environment: steamfoot-ai-quality
@@ -214,7 +210,7 @@ jobs:
         if: inputs.integrated_once
         env:
           TOTAL_USD: ${{ inputs.max_usd }}
-          MIXED: ${{ inputs.core_focus || inputs.core_comparison || inputs.core_only || inputs.store_full_only || inputs.guides_only || inputs.admission_only }}
+          MIXED: ${{ inputs.core_comparison || inputs.core_only || inputs.store_full_only || inputs.guides_only || inputs.admission_only }}
         run: |
           test "$GITHUB_REF" = refs/heads/fix/ai-integrated-20270101
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -228,7 +224,7 @@ jobs:
         if: inputs.integrated_focus
         env:
           TOTAL_USD: ${{ inputs.max_usd }}
-          MIXED: ${{ inputs.integrated_once || inputs.core_focus || inputs.core_comparison || inputs.core_only || inputs.store_full_only || inputs.guides_only || inputs.admission_only }}
+          MIXED: ${{ inputs.integrated_once || inputs.core_comparison || inputs.core_only || inputs.store_full_only || inputs.guides_only || inputs.admission_only }}
         run: |
           test "$GITHUB_REF" = refs/heads/claude/magical-noether-z0lpzx
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -237,15 +233,6 @@ jobs:
           test "$MIXED" = false
           test "$DATABASE_URL" = 'postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model'
           test "$DIRECT_URL" = "$DATABASE_URL"
-
-      - name: Validate focused parking admission (no model key)
-        if: inputs.core_focus
-        env:
-          FOCUS_OTHER_MODES: ${{ inputs.core_only || inputs.core_comparison || inputs.guides_only || inputs.admission_only || inputs.store_full_only }}
-          STORE_AI_REALMODEL_MAX_USD: ${{ inputs.max_usd }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          node scripts/qa/brand-ai-quality/focused-parking.mjs preflight
 
       - name: Enforce unified campaign's per-job limit
         if: inputs.core_only
@@ -298,7 +285,6 @@ jobs:
           PAIR_COMPARISON: ${{ inputs.core_comparison }}
           INTEGRATED_ONCE: ${{ inputs.integrated_once }}
           INTEGRATED_FOCUS: ${{ inputs.integrated_focus }}
-          FOCUS_PARKING: ${{ inputs.core_focus }}
           AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
           AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
           AI_QUALITY_CORE_PAIR_TOTAL_USD: ${{ inputs.max_usd }}
@@ -309,7 +295,6 @@ jobs:
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
           if [[ "$INTEGRATED_ONCE" == true ]]; then
             # Disjoint reservations, one checkout, one protected job. No baseline, retries or plaintext upload.
-            export STORE_AI_PUBLIC_SEARCH_ENABLED=0
             export AI_QUALITY_BRAND_COMPARISON=1 AI_QUALITY_RELEASE_MAX_CALLS=30 AI_QUALITY_RELEASE_MAX_USD=0.30
             export AI_QUALITY_RELEASE_OUTPUT="$RUNNER_TEMP/store-ai-real-model/brand.enc"
             brand_status=0
@@ -323,8 +308,7 @@ jobs:
             if (( brand_status != 0 )); then exit "$brand_status"; fi
             exit "$store_status"
           elif [[ "$INTEGRATED_FOCUS" == true ]]; then
-            # Store only, one ledger across the three rounds. Only the two parking fixtures turn public search on for themselves.
-            export STORE_AI_PUBLIC_SEARCH_ENABLED=0
+            # Store only, one ledger across the three rounds.
             store_status=0
             export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_REALMODEL_MAX_USD=0.60 STORE_AI_REALMODEL_MAX_CALLS=80
             for round in 1 2 3; do
@@ -332,10 +316,6 @@ jobs:
             done
             echo "Focused evaluation store=$store_status"
             exit "$store_status"
-          elif [[ "$FOCUS_PARKING" == true ]]; then
-            export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_CORE_EVAL=1 STORE_AI_REALMODEL_MAX_CALLS=12
-            npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: core comparison (S10|S13)$'
-            node scripts/qa/brand-ai-quality/focused-parking.mjs verify
           elif [[ "$PAIR_COMPARISON" == true ]]; then
             node scripts/qa/brand-ai-quality/run-core-comparison.mjs store
           elif [[ "$STORE_AI_CORE_EVAL" == 1 ]]; then
