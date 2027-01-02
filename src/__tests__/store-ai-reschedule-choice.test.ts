@@ -76,16 +76,12 @@ it("does not relay a move the customer declined, but still relays other needs th
   expect(ask.run).toHaveBeenCalledTimes(2);
 });
 
-it("offers no move in the turn that holds the reschedule just discussed, and relays none", async () => {
-  const names = ["get_my_bookings", "reschedule_booking", "move_some_people", "request_booking_change", "report_cannot_attend", "relay_customer_request"];
+it("offers only what answers the result in the turn that holds the reschedule just discussed", () => {
+  const names = ["get_my_bookings", "get_available_slots", "request_human_support", "reschedule_booking", "move_some_people", "request_booking_change", "report_cannot_attend", "relay_customer_request"];
   const offer = (message: string, previous: string) => offeredWithoutHeldReschedule(names.map((name) => ({ name })), message, previous).map((t) => t.name);
   const previous = "改期請求已送出，但目前未取得成功回執。", hold = "先不要再送，現在到底有沒有改成功？";
-  expect(offer(hold, previous)).toEqual(["get_my_bookings", "report_cannot_attend", "relay_customer_request"]);
+  expect(offer(hold, previous)).toEqual(["get_my_bookings", "request_human_support", "report_cannot_attend"]);
+  expect(offer("不要改 16:00，17:00 有位嗎？", previous)).toContain("get_available_slots");
   expect(offer("改到 17:00 可以嗎？", previous)).toEqual(names);
   expect(offer("不要兩位了，改成一位", "您的預約是兩位。")).toEqual(names);
-  const relay = tool("relay_customer_request", { requestRecorded: true });
-  const held = await guardStoreAiRescheduleChoice(relay, { turn: 1 }, hold, previous).run({ operations: [{ intent: "RESCHEDULE" }] });
-  expect(JSON.parse(held.text)).toMatchObject({ requestRecorded: false, error: "CHANGE_NOT_REQUESTED" });
-  await guardStoreAiRescheduleChoice(relay, { turn: 1 }, hold, previous).run({ operations: [{ intent: "REFUND" }] });
-  expect(relay.run).toHaveBeenCalledOnce();
 });

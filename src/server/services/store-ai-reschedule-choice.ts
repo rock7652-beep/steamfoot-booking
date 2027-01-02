@@ -25,11 +25,16 @@ function explicitChange(text: string, confirm: boolean) {
 }
 
 const aboutReschedule = (reply: string) => /改期|想改到|可改/.test(reply);
-/** The customer answers a reschedule reply by holding it: every move would be refused below, so none is offered this turn. */
+/**
+ * The customer answers a reschedule reply by holding it: every move would be refused below, so neither a move, a store
+ * task nor (unless they name a time) a slot lookup is offered this turn. Their bookings and a person stay available.
+ */
 const heldReschedule = (message: string, previousReply: string) => aboutReschedule(previousReply) && !explicitChange(message, false);
-const HELD_TOOLS = new Set([...RESCHEDULE_TOOLS, "request_booking_change"]);
+const HELD_TOOLS = new Set([...RESCHEDULE_TOOLS, "request_booking_change", "relay_customer_request"]);
 export function offeredWithoutHeldReschedule<T extends { name: string }>(tools: T[], message: string, previousReply: string): T[] {
-  return heldReschedule(message, previousReply) ? tools.filter((tool) => !HELD_TOOLS.has(tool.name)) : tools;
+  if (!heldReschedule(message, previousReply)) return tools;
+  const namesTime = storeAiClockTimes(message.normalize("NFKC")).size > 0;
+  return tools.filter((tool) => !HELD_TOOLS.has(tool.name) && (namesTime || tool.name !== "get_available_slots"));
 }
 
 function customerSelectedSlot(message: string, args: Record<string, unknown>) {
@@ -59,11 +64,6 @@ export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: Stor
     // The last reply may restrict a vague assent but can never authorize an action.
     const unselectedChoices = assent && aboutReschedule(previousReply)
       && /額滿|沒有(?:可用)?名額|沒有空位|無法改期|不可用/.test(previousReply);
-    if (tool.name === "relay_customer_request" && heldReschedule(message, previousReply)
-      && Array.isArray(args.operations) && args.operations.some((op) => op?.intent === "RESCHEDULE")) {
-      return { text: JSON.stringify({ requestRecorded: false, error: "CHANGE_NOT_REQUESTED",
-        reason: "顧客要求先不要處理改期，未通知門市；原預約維持不變。" }) };
-    }
     const rescheduleRelay = pending && tool.name === "relay_customer_request"
       && (/改期|改到|改至|時段|\d{1,2}[:：]\d{2}/.test(String(args.summary ?? ""))
         || (Array.isArray(args.operations) && args.operations.some((op) => op?.intent === "RESCHEDULE")));

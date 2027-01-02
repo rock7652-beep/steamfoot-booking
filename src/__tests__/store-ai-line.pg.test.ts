@@ -3600,7 +3600,7 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
         const before = await inspect();
         const held = await offeredFor(row.messages.at(-1)!);
         expect(held.has("get_my_bookings")).toBe(true);
-        for (const name of ["reschedule_booking","move_some_people","request_booking_change"]) expect(held.has(name)).toBe(false);
+        for (const name of ["reschedule_booking","move_some_people","request_booking_change","get_available_slots","relay_customer_request"]) expect(held.has(name)).toBe(false);
         expect(await inspect()).toMatchObject({bookings:before.bookings,requests:[],notices:before.notices});
         await prisma.storeAiConversation.updateMany({where:{storeId:STORE},data:{state:{recent,session:{turn:0},turns:1}}});
         expect((await offeredFor("改到 17:00 可以嗎？")).has("reschedule_booking")).toBe(true);

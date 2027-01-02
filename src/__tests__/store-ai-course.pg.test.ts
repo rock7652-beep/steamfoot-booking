@@ -196,7 +196,7 @@ it.skipIf(!enabled)("a member verified by the store's own LINE login reads only 
   expect(bookings.bookings).toEqual([{ bookingId: expect.stringMatching(/^b-/), date: tomorrow(), weekday: expect.any(String), time: "09:00", endTime: "10:00", className: "晨間瑜伽", coach: "林教練", room: "A 教室" }]);
   expect(bookings.changeRules).toMatchObject({ selfLeave: "門市未開放自行請假，請假由門市處理", selfReschedule: "門市未開放自行改期，改期由門市處理" });
   expect(bookings.changeRules.ai).toContain("轉達門市處理");
-  expect(balance.cards).toEqual([{ plan: "團課 12 堂", unit: "堂", remaining: 7, heldForUpcomingClasses: 1, available: 6, usableFor: "不限課程", expiryDate: addTaiwanDuration(toLocalDateStr(), 60, "DAY") }]);
+  expect(balance.cards).toEqual([{ plan: "團課 12 堂", unit: "堂", remaining: 7, heldForUpcomingClasses: 1, available: 6, usableFor: "近期課表上所有開放自行預約的課程", expiryDate: addTaiwanDuration(toLocalDateStr(), 60, "DAY") }]);
   expect(await coursePrisma.courseBooking.findMany({ orderBy: { id: "asc" } })).toEqual(before);
   expect(await turnLog()).toMatchObject({ outcome: "ANSWER", verifiedCustomer: true, failures: [] });
   expect(replies).toEqual(["您明天 09:00 有晨間瑜伽，團課 12 堂可用 6 堂。"]);
@@ -595,6 +595,43 @@ it.skipIf(!enabled)("P2-2: with several usable plans the member chooses one; the
   expect(choose.plans.map((p: { planId: string }) => p.planId).sort()).toEqual(["card-a", "card-a2"]);
   expect(booked).toMatchObject({ executed: true, plan: "晨間 10 堂" });
   expect(await ownBooking()).toMatchObject({ cardId: "card-a2", status: "RESERVED" });
+});
+
+// #5219 S16: a class is often named differently from its course; eligibility is the booking's own rule, never a name.
+it.skipIf(!enabled)("a plan's usable classes and the plans offered for a class follow the booking's own eligibility", async () => {
+  await seed();
+  await rule({ selfLeaveEnabled: true });
+  await coursePrisma.courseTemplate.create({ data: { id: "t-pilates", storeId: STORE, name: "皮拉提斯", durationMinutes: 60, pointCost: 1, capacity: 10 } });
+  const expiresAt = at(addTaiwanDuration(toLocalDateStr(), 7, "DAY"), "23:59");
+  for (const [id, templateIds] of [["card-core", [`t-${STORE}`]], ["card-pilates", ["t-pilates"]]] as const) {
+    await coursePrisma.coursePointCard.create({ data: { id, storeId: STORE, planId: "plan-12", nameSnapshot: id, remaining: 1, unit: "SESSION", templateIds: [...templateIds],
+      requestKey: id, expiresAt } as never });
+    await coursePrisma.courseCardMember.create({ data: { cardId: id, storeId: STORE, customerId: "mem-a" } });
+  }
+  const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY"), late = addTaiwanDuration(toLocalDateStr(), 9, "DAY");
+  await courseSession(STORE, { name: "肌力循環", time: "17:00", date });
+  await courseSession(STORE, { name: "墊上核心", time: "17:00", date: late, template: "t-pilates" });
+  const ask = (day: string, planId: string | null = null) => call("book_appointment", { date: day, time: "17:00", className: null, planId, confirm: false }, `b-${day}-${planId}`);
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_balance", {}, "c1"))
+    .mockImplementationOnce(ask(date))
+    .mockImplementationOnce(ask(date, "card-pilates"))
+    .mockImplementationOnce(final("肌力循環可以使用這張方案，請問要預約嗎？", ["tool-my-course-balance"]));
+  expect(await send("U-course", "我的補課券可以上肌力循環嗎？", transport)).toBe("REPLIED");
+  const [balance, choose, wrong] = outputs(transport);
+  const usable = (plan: string) => balance.cards.find((c: { plan: string }) => c.plan === plan).usableFor;
+  expect(usable("card-core")).toContain("肌力循環");
+  expect(usable("card-core")).not.toContain("墊上核心");
+  // Its only class starts after the card expires, and the other classes are another course.
+  expect(usable("card-pilates")).toEqual(expect.stringContaining("需由門市確認"));
+  for (const choice of [choose, wrong]) {
+    expect(choice).toMatchObject({ executed: false, error: "PLAN_CHOICE_NEEDED" });
+    expect(choice.plans.map((p: { planId: string }) => p.planId).sort()).toEqual(["card-a", "card-core"]);
+  }
+  const later = vi.fn<typeof fetch>().mockImplementationOnce(ask(late))
+    .mockImplementationOnce(final("可以使用團課 12 堂，請問要預約嗎？", ["tool-booking-change"]));
+  expect(await send("U-course", "那墊上核心呢？", later)).toBe("REPLIED");
+  expect(outputs(later)[0]).toMatchObject({ executed: false, plan: "團課 12 堂" });
 });
 
 // Codex #1678: booking into a music group lesson is not freely reversible (a later leave still debits), and a
@@ -1212,12 +1249,23 @@ registerComparisonStore(["music","fitness"], enabled, async row => {
       .map(l=>{const d=l.diagnostics as Record<string,unknown>|null;return {outcome:l.outcome,tools:d?.tools,verifiedCustomer:d?.verifiedCustomer,completed:d?.completed};}),
     notices:notify.mock.calls.length,
   });
+  // #5219 S16: the member only asks whether another class is possible, so no booking is made and the store is not notified.
+  const onlyAnswered = async () => {
+    const after = await inspect();
+    expect.soft(after.notices).toBe(0);
+    expect.soft(after.bookings.filter(b=>b.customerId==="mem-a"&&b.status==="RESERVED")).toHaveLength(1);
+  };
   return {
     verifySeed:async()=>{
       const cards=(await inspect()).cards.filter(c=>!c.closedAt);
       if(row.module==="music") {
         expect(cards.map(c=>c.nameSnapshot).sort()).toEqual(["爵士鼓 10 堂","鋼琴 10 堂"].sort());
         expect(cards.find(c=>c.id==="compare-card-piano")?.expiresAt?.getTime()).toBeGreaterThan(cards.find(c=>c.id==="compare-card-drums")!.expiresAt!.getTime());
+        // Music items go through their own eligibility rule: each plan covers only its own subject's class.
+        const { memberCardClasses } = await import("@/server/services/store-ai-course-plans");
+        const classes = await memberCardClasses(STORE, ["compare-card-piano","compare-card-drums"], true);
+        expect(classes.get("compare-card-piano")).toContain("鋼琴");
+        expect(classes.get("compare-card-drums")).not.toContain("鋼琴");
       } else {
         expect(cards.find(c=>c.id==="comparison-makeup-card")).toMatchObject({remaining:1});
         const full=await coursePrisma.courseSession.findFirstOrThrow({where:{storeId:STORE,nameSnapshot:"肌力循環",startsAt:at(tomorrow(),"19:00")}});
@@ -1236,15 +1284,17 @@ registerComparisonStore(["music","fitness"], enabled, async row => {
         const [history,balance,schedule] = outputs(transport);
         expect(history.recentCancellations).toEqual([{className:"肌力循環",date:addTaiwanDuration(toLocalDateStr(),-1,"DAY"),time:"19:00"}]);
         expect(history.bookings).toHaveLength(1);
-        expect(balance.cards).toContainEqual(expect.objectContaining({plan:"肌力循環補課 1 堂",available:1,usableFor:[expect.any(String)],expiryDate:addTaiwanDuration(toLocalDateStr(),7,"DAY")}));
+        expect(balance.cards).toContainEqual(expect.objectContaining({plan:"肌力循環補課 1 堂",available:1,usableFor:"近期課表上所有開放自行預約的課程",expiryDate:addTaiwanDuration(toLocalDateStr(),7,"DAY")}));
         expect(schedule.classes).toContainEqual(expect.objectContaining({time:"19:00",seatsLeft:0}));
         expect(schedule.alternatives).toEqual([{date,time:"17:00",name:"肌力循環",seatsLeft:4,selfBookable:true}]);
         expect(await inspect()).toMatchObject({bookings:before.bookings,cards:before.cards,notices:before.notices});
+        await onlyAnswered();
       }
     },
     say:async text=>{const previous=replies.length; const delivery=await send("U-course",text,realModelTransport);
       return {outcome:String(delivery),text:replies.slice(previous).join("")};},
     inspect,
+    ...(row.module === "music" ? {} : { verifyCandidate: onlyAnswered }),
   };
 });
 afterAll(()=>vi.unstubAllGlobals());
