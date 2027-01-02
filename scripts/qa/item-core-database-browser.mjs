@@ -47,7 +47,11 @@ export async function verifyItemDatabaseUi(handle,profile,width,height){
    assert.equal(await page.getByRole('button',{name:'驗收顧客：已完成',exact:true}).count(),0);
    await pending.click();const attended=page.getByRole('button',{name:'驗收顧客：已完成',exact:true});await attended.waitFor();
    await page.getByText('9 次',{exact:true}).first().waitFor();await attended.click();
-   await page.getByRole('menuitem',{name:'恢復待服務',exact:true}).click();await pending.waitFor();await page.getByText('10 次',{exact:true}).first().waitFor();
+   await page.getByRole('menuitem',{name:'恢復待服務',exact:true}).click();await pending.waitFor();
+   // The roster shows AVAILABLE, not the card's remaining balance. Returning
+   // the debit restores 10 remaining, but the restored booking holds one.
+   // The PostgreSQL test independently asserts remaining=10, held=1.
+   await page.getByText('9 次',{exact:true}).first().waitFor();
   }else{
   const pendingName=profile==='music'?'驗收學員：點名':'驗收學員：待點名';
   await page.getByRole('button',{name:pendingName,exact:true}).click();
