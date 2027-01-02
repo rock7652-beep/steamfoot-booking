@@ -11,6 +11,7 @@ import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "
 import { courseBookingWindowText, courseRoomRentalText } from "./store-ai-course-tools";
 import { resolveBookingLineEntry } from "./booking-line-entry";
 import { deriveBaseUrl } from "@/lib/base-url";
+import { resolveStoreAddress } from "@/lib/store-location-defaults";
 import { storeParkingLink } from "@/lib/store-parking-map";
 import { CUSTOMER_RESCHEDULE_LIMIT, NO_SHOW_MAKEUP_VALID_DAYS, STEAM_CUSTOMER_SELF_SERVICE_HOURS } from "@/lib/booking-constants";
 import {
@@ -77,7 +78,7 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     shop?.shopPhone && `電話：${shop.shopPhone}`, shop?.lineOfficialId && `官方 LINE：${shop.lineOfficialId}`].filter(Boolean);
   sources.push(source("store", "門市資訊", contact.join("\n")));
   // Parking: a map of the lots around the store's own address, never a lot, rate or vacancy the system does not hold.
-  const base = shop?.address?.trim() && store?.slug ? safeBaseUrl() : null;
+  const base = store?.slug && resolveStoreAddress(store.slug, shop?.address) ? safeBaseUrl() : null;
   if (base) sources.push(source("parking", "附近停車場地圖",
     `問停車就提供：${storeParkingLink(base, store!.slug)}\n費率和空位請以現場公告為準，不另列停車場名稱或費率。門市另有停車說明時優先依該說明。`));
 
