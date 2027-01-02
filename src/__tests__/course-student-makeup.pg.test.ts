@@ -1,3 +1,4 @@
+import {courseCompensationTestSchema} from "./helpers/course-compensation-test-schema";
 import { installAuditOutboxTestSchema } from "./helpers/audit-outbox-test-schema";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/server/services/course-access",()=>({courseTransaction:vi.fn()}));
@@ -21,6 +22,7 @@ const db=url?new PrismaClient({datasourceUrl:url.toString()}):null;
   await installAuditOutboxTestSchema(databaseUrl!, db!);
   const ddl=execFileSync("node_modules/.bin/prisma",["migrate","diff","--from-empty","--to-schema-datamodel","course-prisma/schema.prisma","--script"],{encoding:"utf8"});
   for(const sql of ddl.split(";").map(s=>s.trim()).filter(Boolean))await db!.$executeRawUnsafe(sql);
+  await db!.$executeRawUnsafe(courseCompensationTestSchema());
   await db!.$executeRawUnsafe('ALTER TABLE "CourseBooking" DROP COLUMN "makeupForBookingId"');
   const migration=readFileSync("supabase/migrations/20260928101128_course_student_makeup_link.sql","utf8").replaceAll('public.',`"${schema}".`);
   for(const sql of migration.split(";").map(s=>s.trim()).filter(Boolean))await db!.$executeRawUnsafe(sql);

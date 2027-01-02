@@ -1,3 +1,4 @@
+import {courseCompensationTestSchema} from "./helpers/course-compensation-test-schema";
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -72,6 +73,7 @@ let beautyContext:{storeId:string;actor:{storeId:string;userId:string;manager:bo
    const ddl=execFileSync('node_modules/.bin/prisma',['migrate','diff','--from-empty','--to-schema-datamodel',datamodel,'--script'],{encoding:'utf8'});
    for(const sql of ddl.split(';').map(s=>s.trim()).filter(Boolean))await db().$executeRawUnsafe(sql);
   }
+  await db().$executeRawUnsafe(courseCompensationTestSchema());
   await db().$executeRawUnsafe('CREATE TABLE "Store" (id text PRIMARY KEY,"industryModule" text NOT NULL,"operatingStatus" text NOT NULL DEFAULT \'ACTIVE\')');
   await db().$executeRawUnsafe('CREATE TABLE "Customer" (id text,"storeId" text,name text,phone text,"assignedStaffId" text,"mergedIntoCustomerId" text,PRIMARY KEY(id,"storeId"))');
   await db().$executeRawUnsafe('CREATE TABLE "Staff" (id text PRIMARY KEY,"storeId" text,"displayName" text,status text)');

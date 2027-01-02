@@ -1,3 +1,4 @@
+import {courseCompensationTestSchema} from "./helpers/course-compensation-test-schema";
 import { installAuditOutboxTestSchema } from "./helpers/audit-outbox-test-schema";
 import { reserveCourseInTransaction, settleCourseBooking } from "@/server/services/course-booking";
 import { personalIncomeView, summarizePersonalIncome } from "@/lib/course-personal-income";
@@ -44,6 +45,7 @@ const testDb = () => { if (!db) throw new Error("Explicit test database required
     for (const statement of ddl.split(";").map(s => s.trim()).filter(Boolean)) {
       await testDb().$executeRawUnsafe(statement);
     }
+    await testDb().$executeRawUnsafe(courseCompensationTestSchema());
     await testDb().$executeRawUnsafe('ALTER TABLE "CoursePurchase" DROP COLUMN "listPrice", DROP COLUMN "discountKind", DROP COLUMN "discountValue", DROP COLUMN "paymentMethod", DROP COLUMN "transferLastFour"');
     const migration=readFileSync("prisma/migrations/20260920173000_course_assignment_checkout/migration.sql","utf8");
     for(const sql of migration.split(";").map(s=>s.trim()).filter(Boolean)) await testDb().$executeRawUnsafe(sql);

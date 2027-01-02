@@ -12,6 +12,7 @@ import { isMusicCourseStore, readCourseBusinessProfile } from "./course-business
 import { courseDebitPolicy, courseBookingWasDebited, correctedCourseBookingWillDebit } from "@/lib/course-debit-policy";
 import { assertCourseSelfBookingEnabled, assertCourseSelfLeaveEnabled, assertCourseSelfRescheduleEnabled } from "./course-self-booking";
 import { recordCourseStoreNotice } from "./course-store-notices";
+import { captureMissingTeachingPlanFee } from "./course-plan-compensation";
 import { bindMusicLesson, prepareRegularMusicLessonSeries } from "./music-lesson-periods";
 import {courseCardStartIssue} from "@/lib/course-card-start";
 import { syncNativeMakeupExpiry, nativeDeductedLeaveIds, isNativeMusicLeaveCard, nativeLeaveWasDebited, isNativeMusicMakeup, issueNativeMusicMakeup, closeNativeMusicMakeup } from "./music-native-leave";
@@ -270,12 +271,17 @@ export async function prepareCourseSeriesReservation(
   let preparedMusic:ReturnType<typeof prepareRegularMusicLessonSeries>|undefined;
   const musicBinding=()=>preparedMusic??=prepareRegularMusicLessonSeries(tx,storeId,input.customerId,card);
   const audits:Parameters<typeof enqueueOperationAudits>[0][number][]=[];
+  const feeSessions:string[]=[];
   return {
     tx,storeId,actorId:actor.userId,customerId:input.customerId,cardId:input.cardId,
     requestKey:input.requestKey,sessionIds:new Set(ids),maxMonthlyBookings,
     card,rule,customers,music,sportsRules,once,coachCheck,musicBinding,
     queueAudit:(input:Parameters<typeof enqueueOperationAudits>[0][number]["input"],eventKey:string)=>{audits.push({input,eventKey});},
-    flush:()=>enqueueOperationAudits(audits,tx),
+    queueFeeCapture:(sessionId:string)=>{feeSessions.push(sessionId);},
+    async flush(){
+      await captureMissingTeachingPlanFee(tx,storeId,feeSessions,card?.planId);
+      return enqueueOperationAudits(audits,tx);
+    },
     session:(id:string)=>sessionById.get(id)??null,
     previous:(key:string)=>priorByRequest.get(key)??null,
     closed:(day:string)=>closed.has(day),
@@ -590,6 +596,16 @@ export async function reserveCourseInTransaction(
       ...(openingSlot ? {musicOpeningSourceLessonKey:openingSlot.sourceLessonKey,musicOpeningTermKey:openingSlot.sourceTermKey,musicOpeningLessonOrdinal:openingSlot.originalLessonOrdinal}:{}),
     },
   });
+  // A later purchase may use a plan that was not present at scheduling. The
+  // bulk roster path batches this write at flush, not once per planned lesson.
+  if(card?.planId&&opening.kind==="NATIVE"){
+    if(series)series.queueFeeCapture(session.id);
+    else await captureMissingTeachingPlanFee(tx,storeId,[session.id],card.planId);
+  }else if(!card&&!deferred){
+    const charge=courseChargeSnapshot.safeParse(session.chargeSnapshot);
+    if(charge.success&&charge.data.isTrial&&charge.data.trialFeeBasis)
+      await captureMissingTeachingPlanFee(tx,storeId,[session.id],charge.data.planId);
+  }
   if(preparedMusicBinding)await preparedMusicBinding(booking);
   else await bindMusicLesson(tx, storeId, booking, card, input.musicRescheduleFromBookingId);
   if (card) await tx.coursePointEntry.create({
@@ -713,6 +729,10 @@ export async function settleCourseBooking(
     });
     if (!updated.count) return fail("方案額度異常，尚未完成點名");
     }
+    // The actual card is known only after deferred binding / first-use reconciliation.
+    // Only append its missing plan key; no historical fee or ledger is rewritten.
+    if(booking.card?.planId&&opening.kind==="NATIVE")
+      await captureMissingTeachingPlanFee(tx,actor.storeId,[booking.sessionId],booking.card.planId);
   }
   const updated = await tx.courseBooking.update({
     where: { id: booking.id },
@@ -864,6 +884,8 @@ export async function correctCourseAttendance(
       activation={musicActivatedAt:null,expiresAt:musicCourseExpiry(projected,b.card.musicValidityDays)};
     }else activation={musicActivatedAt:firstDate,expiresAt:firstDate ? musicCourseExpiry(firstDate,b.card.musicValidityDays) : dayRange("2099-12-31").end};
   }
+  if(willDebit&&!wasDebited&&b.card.planId&&opening.kind==="NATIVE")
+    await captureMissingTeachingPlanFee(tx,actor.storeId,[b.sessionId],b.card.planId);
   if (delta || activation) await tx.coursePointCard.update({ where: { id: b.cardId }, data: { ...(delta ? {remaining: { increment: delta }} : {}), ...(activation??{}) } });
   if(activation)await syncNativeMakeupExpiry(tx,actor.storeId,b.cardId,activation.expiresAt,activation.musicActivatedAt);
   // The durable entry constraint permits cancellation releases, but deliberately

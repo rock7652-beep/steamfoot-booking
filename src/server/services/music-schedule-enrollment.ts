@@ -9,6 +9,7 @@ import { AppError } from "@/lib/errors";
 import { musicCourseExpiry } from "@/lib/music-course-products";
 import { reserveCourseInTransaction, type CourseActor } from "./course-booking";
 import { bindMusicLesson } from "./music-lesson-periods";
+import { captureMissingTeachingPlanFee } from "./course-plan-compensation";
 
 /** Each person keeps their own plan; future reservations can outlive the paid period. */
 export async function reserveScheduledMusicLearner(tx:Prisma.TransactionClient,actor:CourseActor,input:{sessionId:string;customerId:string;cardId:string|null;requestKey:string},limit:number|null) {
@@ -45,6 +46,7 @@ export async function attachUnpaidMusicBookings(tx:Prisma.TransactionClient,acto
   const held=await tx.courseBooking.aggregate({where:{storeId:actor.storeId,cardId,status:"RESERVED"},_sum:{pointCost:true}});
   let available=card.remaining-(held._sum.pointCost??0);
   const expiry=card.musicValidityDays&&!card.musicActivatedAt?musicCourseExpiry(source.session.startsAt,card.musicValidityDays):card.expiresAt;
+  const boundSessions:string[]=[];
   for(const row of rows){
     if(available<1||(expiry?row.session.startsAt>expiry:!courseCardCoversDate(card,actor.storeId,row.session.startsAt)))break;
     if(card.termSessionIds.length&&!card.termSessionIds.includes(row.sessionId))continue;
@@ -53,8 +55,10 @@ export async function attachUnpaidMusicBookings(tx:Prisma.TransactionClient,acto
     const consumed=row.status==="ATTENDED"||row.status==="NO_SHOW";
     await tx.coursePointEntry.create({data:{storeId:actor.storeId,cardId,bookingId:row.id,kind:consumed?"DEBIT":"RESERVE",points:1,actorUserId:actor.userId}});
     if(consumed)await tx.coursePointCard.update({where:{id:cardId},data:{remaining:{decrement:1},...(card.musicValidityDays&&!card.musicActivatedAt?{musicActivatedAt:source.session.startsAt,expiresAt:expiry}:{})}});
+    boundSessions.push(row.sessionId);
     available--;
   }
+  if(!card.musicOpeningStateRequired)await captureMissingTeachingPlanFee(tx,actor.storeId,boundSessions,card.planId);
   const series=await tx.courseScheduleSeries.findUnique({where:{storeId_requestKey:{storeId:actor.storeId,requestKey:source.session.requestKey}}});
   if(series&&!series.cancelledAt){
     const learners=z.array(z.object({customerId:z.string(),cardId:z.string().nullable().optional(),stopDate:z.string().optional()})).parse(series.learnerSnapshot);
