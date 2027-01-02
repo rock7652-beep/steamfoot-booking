@@ -59,16 +59,16 @@ async function notifyUpcoming(now: Date) {
       const emails = [...new Set(admins.flatMap(({ email }) => (email?.trim() ? [email.trim().toLowerCase()] : [])))];
       if (!emails.length) addFailure(failures, "DELIVER", "ENV_MISSING");
       const label = featureExpiryLabel(grant.featureKey);
-      const when = left === 0 ? "今天到期" : `${left} 天後到期`;
+      // Worded by date, never by days left: Resend refuses a retry whose content differs under the same key.
       const text = [
-        `門市：${grant.store.name}`, `功能：${label}`, `最後可用日：${lastDay}（${when}）`, "",
+        `門市：${grant.store.name}`, `功能：${label}`, `最後可用日：${lastDay}`, "",
         "到期後會回到門市方案的預設。方案沒有包含這項功能時，功能會停用，既有設定與資料保留。",
         "要繼續使用，請到功能設定延長到期日，或清空到期日改為不限期。", "",
         `${deriveBaseUrl()}/hq/dashboard/stores/${grant.storeId}/features`,
       ].join("\n");
       for (const to of emails) {
         try {
-          await sendNotificationEmail({ to, subject: `蒸管家｜${grant.store.name}「${label}」${when}`, text,
+          await sendNotificationEmail({ to, subject: `蒸管家｜${grant.store.name}「${label}」將於 ${lastDay} 到期`, text,
             key: createHash("sha256").update(`${id}:${to}`).digest("hex") });
           sent++;
         } catch (error) { addFailure(failures, "DELIVER", runReason(error)); }
@@ -77,6 +77,11 @@ async function notifyUpcoming(now: Date) {
     await prisma.cronRunLog.update({ where: { id }, data: {
       status: failures.length ? "FAILED" : "OK", finishedAt: new Date(), sent, failed: failures.reduce((n, f) => n + f.count, 0), summary: { failures },
     } });
+    // HQ now knows the date, so an earlier stage that never went out is settled instead of sent late as a second email.
+    if (!failures.length) await prisma.cronRunLog.updateMany({
+      where: { id: { startsWith: `${FEATURE_EXPIRY_NOTICE_JOB}:${grant.id}:${lastDay}:` }, status: { not: "OK" } },
+      data: { status: "OK", finishedAt: new Date(), summary: { supersededBy: stage } },
+    });
   }
 }
 

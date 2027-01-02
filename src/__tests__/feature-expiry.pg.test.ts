@@ -65,9 +65,9 @@ describe.skipIf(!url)("store feature expiry",()=>{
   await grant("g","basic","ai_butler",end("2027-02-28"));
   for(const t of ["2027-02-13T12:00","2027-02-14T08:59","2027-02-14T09:00","2027-02-14T09:05","2027-02-20T09:00","2027-02-25T09:00","2027-02-27T10:00","2027-02-28T09:00","2027-02-28T23:58"])
    await runFeatureExpiry(tw(t));
-  expect(subjects()).toEqual(["蒸管家｜合成店「AI 數位管家」14 天後到期","蒸管家｜合成店「AI 數位管家」3 天後到期","蒸管家｜合成店「AI 數位管家」今天到期"]);
+  expect(subjects()).toEqual(Array(3).fill("蒸管家｜合成店「AI 數位管家」將於 2027-02-28 到期"));
   expect(send.mock.calls.map(([mail])=>mail.to)).toEqual(Array(3).fill("hq@example.com"));
-  expect(send.mock.calls[0][0].text).toMatch(/最後可用日：2027-02-28（14 天後到期）[\s\S]*\/hq\/dashboard\/stores\/basic\/features/);
+  expect(send.mock.calls[0][0].text).toMatch(/最後可用日：2027-02-28\n[\s\S]*\/hq\/dashboard\/stores\/basic\/features/);
   expect(JSON.stringify(await db.cronRunLog.findMany())).not.toContain("@example.com");
   expect(await db.opsIncidentSignal.count()).toBe(0);
  });
@@ -78,7 +78,7 @@ describe.skipIf(!url)("store feature expiry",()=>{
   await db.storeFeatureEntitlement.update({where:{id:"g"},data:{expiresAt:end("2027-06-30")}});
   await runFeatureExpiry(tw("2027-02-28T10:00"));
   await runFeatureExpiry(tw("2027-06-28T10:00"));
-  expect(subjects()).toEqual(["蒸管家｜合成店「現金抽屜」9 天後到期","蒸管家｜合成店「現金抽屜」2 天後到期"]);
+  expect(subjects()).toEqual(["蒸管家｜合成店「現金抽屜」將於 2027-02-28 到期","蒸管家｜合成店「現金抽屜」將於 2027-06-30 到期"]);
  });
 
  it("skips unlimited, switched-off, demo and archived grants",async()=>{
@@ -111,6 +111,26 @@ describe.skipIf(!url)("store feature expiry",()=>{
   await collectOps();
   expect((await incidents()).find(r=>r.code==="RUN")).toMatchObject({closed:expect.any(Date),how:"task"});
   await age();await runFeatureExpiry(now);
+  expect(send).toHaveBeenCalledTimes(2);
+ });
+
+ it("a retry on the next day repeats the same content under the same key",async()=>{
+  await grant("g","basic","ai_butler",end("2027-02-28"));
+  send.mockRejectedValueOnce(Error("connect ETIMEDOUT network timeout"));
+  await runFeatureExpiry(tw("2027-02-14T23:50"));await age();await runFeatureExpiry(tw("2027-02-15T09:00"));
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
+ });
+
+ it("the next stage settles an earlier notice that failed, with one email and no open incident",async()=>{
+  await grant("g","basic","ai_butler",end("2027-02-28"));
+  send.mockRejectedValueOnce(Error("connect ETIMEDOUT network timeout"));
+  await runFeatureExpiry(tw("2027-02-24T23:50"));await collectOps();
+  expect((await incidents()).find(r=>r.code==="RUN")?.closed).toBeNull();
+  await age();await runFeatureExpiry(tw("2027-02-25T09:00"));await collectOps();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect((await incidents()).find(r=>r.code==="RUN")).toMatchObject({closed:expect.any(Date),how:"task"});
+  await age();await runFeatureExpiry(tw("2027-02-25T09:30"));
   expect(send).toHaveBeenCalledTimes(2);
  });
 
