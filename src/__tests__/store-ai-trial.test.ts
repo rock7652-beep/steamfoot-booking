@@ -310,67 +310,37 @@ it("lets the model choose the availability tool, runs it for this store and grou
   expect(logs[0]).toMatchObject({ attempts: 1, diagnostics: { requests: 2, tools: [{ name: "get_available_slots", ok: true }] } });
 });
 
-it("lets an injected public lookup answer the parking case without sending customer text or authorizing store fees", async () => {
-  const address = "台中市梧棲區大智路二段239號";
-  const { db, logs } = fakeDb({ address, transportNote: "" });
-  const search = vi.fn(async () => ({ status: "found" as const, summary: "合成測試停車場：每小時 NT$10。",
-    citations: [{ title: "合成公告", url: "https://parking.example.com/lot" }] }));
-  const transport = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(toolCall("get_public_location", { terms: ["停車場"] }))
-    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
-      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
-        answer("合成測試停車場：每小時 NT$10。", { sourceIds: ["tool-public-location"] })) }] }] }));
-  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問附近可停車嗎？",
-    recent: [{ speaker: "user", text: "合成個資及前文不應進入搜尋" }], database: db, env, transport, publicLocationSearch: search });
-  expect(search).toHaveBeenCalledExactlyOnceWith(address, ["停車場"], expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
-  expect(result).toMatchObject({ outcome: "ANSWER", lookups: ["get_public_location"] });
-  const final = JSON.parse(String(transport.mock.calls[1][1]?.body));
-  expect(final.tool_choice).toBe("none");
-  expect(JSON.stringify(final.input)).toContain("合成測試停車場");
-  expect(result.text).toBe("合成測試停車場：每小時 NT$10。\n\n[1] https://parking.example.com/lot");
-  expect(result.text).toContain("https://parking.example.com/lot");
-  expect(result.text).not.toContain("預約");
-  expect(JSON.stringify(logs[0].diagnostics)).not.toContain("合成測試停車場");
+it("answers parking with the store's own map link, adds no tool, and rejects a lot price it does not hold", async () => {
+  vi.stubEnv("NEXTAUTH_URL", "https://www.example.test");
+  const link = "https://www.example.test/s/test-store/parking";
+  const { db } = fakeDb({ slug: "test-store", address: "台中市梧棲區大智路二段239號", transportNote: "" });
+  const text = `這是門市附近的停車場地圖：\n${link}\n費率和空位請以現場公告為準。`;
+  const transport = reply(answer(text, { sourceIds: ["parking"] }));
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問附近可停車嗎？", recent: [], database: db, env, transport });
+  expect(result).toMatchObject({ outcome: "ANSWER", text });
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect(aiRequestData(body).approvedKnowledge.find((s: { id: string }) => s.id === "parking")?.text).toContain(link);
+  expect((body.tools ?? []).some((t: { type?: string }) => t.type !== "function")).toBe(false);
 
-  const disabled = reply(answer("目前沒有停車資訊。"));
-  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近可停車嗎", recent: [], database: db, env, transport: disabled });
-  expect((JSON.parse(String(disabled.mock.calls[0][1]?.body)).tools ?? []).some((t: {name: string}) => t.name === "get_public_location")).toBe(false);
+  const invented = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近停車一小時多少？", recent: [], database: db, env,
+    transport: reply(answer("附近停車場每小時 30 元。", { sourceIds: ["parking"] })) });
+  expect(invented.text).not.toContain("30 元");
+
+  // Without an address there is nothing to map, so no link is offered.
+  const none = reply(answer("請直接詢問門市。"));
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近可停車嗎", recent: [], database: fakeDb({ slug: "test-store", address: " " }).db, env, transport: none });
+  expect(String(none.mock.calls[0][1]?.body)).not.toContain("/parking");
 });
 
-it("uses the approved store transport note before spending on public parking search", async () => {
-  const address = "台中市梧棲區大智路二段239號";
+it("keeps the store's own transport note available next to the parking map", async () => {
+  vi.stubEnv("NEXTAUTH_URL", "https://www.example.test");
   const note = "青鳥測試停車場，收費以現場為準。";
-  const { db, logs } = fakeDb({ address, transportNote: note });
-  const search = vi.fn(async () => ({ status: "not_found" as const }));
-  const transport = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
-      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
-        answer(note, { sourceIds: ["note-transport"] })) }] }] }));
-  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問附近能停車嗎？",
-    recent: [], database: db, env, transport, publicLocationSearch: search });
-  expect(search).not.toHaveBeenCalled();
-  expect(result.outcome).toBe("ANSWER");
-  expect(result.text).toContain(note);
-  expect(logs[0].diagnostics).not.toHaveProperty("publicLookup");
-});
-
-it("supplements an insufficient approved transport note with exactly one paid-parking search", async () => {
-  const address = "台中市梧棲區大智路二段239號";
-  const { db, logs } = fakeDb({ address, transportNote: "捷運站旁" });
-  const search = vi.fn(async () => ({ status: "found" as const, summary: "合成收費停車場：每小時 NT$10。",
-    citations: [{ title: "合成公告", url: "https://parking.example.com/lot" }] }));
-  const transport = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(toolCall("get_public_location", { terms: ["停車場", "收費", "費率"] }))
-    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
-      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
-        answer("合成收費停車場：每小時 NT$10。", { sourceIds: ["tool-public-location"] })) }] }] }));
-  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近有收費停車場嗎？",
-    recent: [], database: db, env, transport, publicLocationSearch: search });
-  expect(search).toHaveBeenCalledExactlyOnceWith(address, ["停車場", "收費", "費率"], expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
-  expect(result.outcome).toBe("ANSWER");
-  expect(result.text).toContain("合成收費停車場");
-  expect(result.text).toContain("https://parking.example.com/lot");
-  expect(logs[0].diagnostics).toHaveProperty("publicLookup", "found");
+  const { db } = fakeDb({ slug: "test-store", address: "台中市梧棲區大智路二段239號", transportNote: note });
+  const transport = reply(answer(note, { sourceIds: ["note-transport"] }));
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問附近能停車嗎？", recent: [], database: db, env, transport });
+  expect(result).toMatchObject({ outcome: "ANSWER", text: note });
+  expect(String(transport.mock.calls[0][1]?.body)).toContain("門市另有停車說明時優先依該說明");
+  vi.unstubAllEnvs();
 });
 
 it("offers no availability tool when the store has not authorised it, and rejects out-of-range dates", async () => {

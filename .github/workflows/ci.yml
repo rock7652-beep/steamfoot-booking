@@ -324,7 +324,6 @@ jobs:
       core_comparison: ${{ inputs.campaign == 'ai-core-paired-comparison' }}
       integrated_once: ${{ inputs.campaign == 'ai-integrated-once' }}
       integrated_focus: ${{ inputs.campaign == 'ai-integrated-focus' }}
-      core_focus: ${{ inputs.campaign == 'ai-core-focused-parking' }}
       store_full_only: ${{ inputs.store_full_only }}
     secrets:
       AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
