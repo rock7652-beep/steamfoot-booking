@@ -206,7 +206,8 @@ it.skipIf(!adminUrl).each([false, true])("adding a learner checks the catalog an
 
 it.skipIf(!adminUrl)("late plan binding captures only missing fee rules in one pooled transaction for the whole series", async () => {
   const s = await series(4, true);
-  const card = await direct.coursePointCard.findUniqueOrThrow({where:{id:s.input.cardId!}});
+  if(!("cardId" in s.input)||!s.input.cardId)throw Error("Missing paid fixture");
+  const card = await direct.coursePointCard.findUniqueOrThrow({where:{id:s.input.cardId}});
   const sessions = await direct.courseSession.findMany({where:{id:{in:s.sessionIds}}});
   const initial = {mode:"SHARE",value:60,calculationVersion:3,planRuleVersion:1,planRules:{previous:{mode:"SHARE",value:70}}};
   await direct.courseCompensationSnapshot.createMany({data:sessions.map(session=>({
