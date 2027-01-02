@@ -6,6 +6,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { assertStoreMemberWorkorderReviewOnly } from "../../scripts/store-member-workorder-review-gate.mjs";
 assertStoreMemberWorkorderReviewOnly();
 import { buildDatabaseUrl } from "@/lib/database-url";
+import { prismaConnection } from "@/lib/database-driver-adapter";
 import { withAuditDatabaseContext } from "@/lib/audit-db-context";
 import { guardedSportsSharedCardPreviewClient } from "@/lib/sports-shared-card-preview";
 
@@ -29,6 +30,8 @@ const globalForPrisma = globalThis as unknown as {
  * 3. 預設不覆寫 URL 已自帶的參數。明確設定 DATABASE_CONNECTION_LIMIT=1/2
  *    時只覆寫用戶端連線上限，供部署調校；不改資料庫全域上限。
  *
+ * 4. DATABASE_DRIVER_ADAPTER=1（預設關閉）時改用 node-postgres 連線，見 database-driver-adapter.ts。
+ *
  * 參考：https://www.prisma.io/docs/orm/prisma-client/setup-and-configuration/databases-connections/pgbouncer
  */
 export const prisma: PrismaClient = isGuideUiPreview()
@@ -36,9 +39,7 @@ export const prisma: PrismaClient = isGuideUiPreview()
   : guardedSportsSharedCardPreviewClient(
   () => globalForPrisma.prisma,
   () => withAuditDatabaseContext(withMusicRetirement(withMusicOpeningRuntimeSchema(withExplicitRelationJoins(new PrismaClient({
-    datasources: {
-      db: { url: buildDatabaseUrl() },
-    },
+    ...prismaConnection(buildDatabaseUrl()),
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
   }))), Prisma.dmmf.datamodel.models), true),
 );

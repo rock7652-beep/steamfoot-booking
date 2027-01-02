@@ -1,5 +1,6 @@
 import { loadCoursePrismaRuntime } from "./generated-prisma-runtime";
 import {buildDatabaseUrl} from "./database-url";
+import {prismaConnection} from "./database-driver-adapter";
 import {withExplicitRelationJoins} from "./explicit-relation-joins";
 import { assertStoreMemberWorkorderReviewOnly } from "../../scripts/store-member-workorder-review-gate.mjs";
 assertStoreMemberWorkorderReviewOnly();
@@ -21,7 +22,7 @@ export const coursePrisma: PrismaClient = isGuideUiPreview()
   : guardedSportsSharedCardPreviewClient(
   () => globalForCourse.coursePrisma,
   () => withAuditDatabaseContext(withMusicRetirement(withMusicOpeningRuntimeSchema(withExplicitRelationJoins(new RuntimePrismaClient({
-    datasources: { db: { url: buildDatabaseUrl() } },
+    ...prismaConnection(buildDatabaseUrl()),
     log: ["error"],
   }))), Prisma.dmmf.datamodel.models)),
 );

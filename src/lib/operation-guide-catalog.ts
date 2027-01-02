@@ -1934,13 +1934,13 @@ export const additionalGuides: OperationGuide[] = [
     "summary": "母店切換分店是查看模式，亦即母店跨店查看仍是唯讀；HQ 選店則依該店實際開通功能與權限顯示可做的工作，不會借用店員身分。",
     "path": "頂欄門市切換 → 查看分店／HQ 選店",
     "steps": [
-      "先核對頂欄目前門市，以及自己是母店跨店查看或 HQ 選店。",
+      "先核對目前門市。母店店長選「查看下層店」中的分店後，等「正在切換至」消失，再看「子店唯讀查看模式」的店名。回本店請點「返回我的店」。",
       "母店跨店查看可閱讀授權資料，但新增、編輯、預約、收款、扣次與退款仍由實際店家處理。",
       "HQ 選店後只使用畫面實際顯示且未鎖定的功能；需要員工本人身分的工作（例如個人名下現金簿編輯）仍須由該店人員處理。"
     ],
-    "important": "",
-    "success": "",
-    "keywords": "串接 多店 分店 總部 HQ 查看 唯讀 顧客 實際權限 OWNER 功能隱藏 功能鎖定 HIDDEN LOCKED 不冒用 店員 現金簿 返回總部 無法存取此店舖 返回自己的店舖 重新登入",
+    "important": "母店切換約 15 秒仍在等候，或連線中斷時，可能顯示「尚未確認切換結果」。點「重新載入確認」，核對目前店名再操作。這不表示一定留在原店。",
+    "success": "切換完成後，店名與要查看的資料相符。若明確顯示切換失敗，仍在原店；請先看錯誤原因，不要連點。",
+    "keywords": "切換門市 卡住 正在切換至 尚未確認切換結果 重新載入確認 返回我的店 查看下層店 串接 多店 分店 總部 HQ 查看 唯讀 顧客 實際權限 OWNER 功能隱藏 功能鎖定 HIDDEN LOCKED 不冒用 店員 現金簿 返回總部 無法存取此店舖 返回自己的店舖 重新登入",
     "details": [
       "母店店主也只能查看下層店；母店跨店查看不能新增或編輯顧客，也不提供預約、收款、扣次或退款，不會把本店 OWNER／MANAGER 的寫入權限延伸到其他店。",
       "HQ 選店後，系統保留真實 HQ 操作者與稽核來源，再依該店 OWNER 可用能力、訂閱方案及功能狀態決定畫面；不是切換成該店員工。",
@@ -1958,7 +1958,10 @@ export const additionalGuides: OperationGuide[] = [
     "feature": "multi_store",
     "sources": [
       "src/components/store-view-mode-switcher.tsx",
-      "src/server/actions/store-view-mode.ts",
+      "src/components/operations/store-view-transition.tsx",
+      "src/components/view-mode-banner.tsx",
+      "src/lib/store-view-switch-client.ts",
+      "src/server/services/store-view-switch.ts",
       "src/lib/hq-store-view.ts",
       "src/lib/hq-store-view-context.ts",
       "src/lib/core-feature-permissions.ts",
@@ -2588,7 +2591,7 @@ export const additionalGuides: OperationGuide[] = [
     "feature": "multi_store",
     "sources": [
       "src/lib/store.ts",
-      "src/server/actions/store-view-mode.ts",
+      "src/server/services/store-view-switch.ts",
       "src/components/store-view-mode-switcher.tsx"
     ],
     "verification": "source-reviewed",

@@ -2,6 +2,7 @@ import {guardedSportsSharedCardPreviewClient} from './sports-shared-card-preview
 import {loadCoursePrismaRuntime} from './generated-prisma-runtime';
 import 'server-only';
 import {Prisma,PrismaClient} from '@prisma/client';
+import {prismaConnection} from './database-driver-adapter';
 import {withExplicitRelationJoins} from './explicit-relation-joins';
 import {withMusicRetirement} from './music-retirement';
 import {assertMusicOpeningRuntimeIsolation,withMusicOpeningRuntimeSchema} from './music-opening-preview-isolation';
@@ -13,7 +14,7 @@ export function createAddOnsClient(url:string):PrismaClient{
  assertStoreMemberWorkorderReviewOnly();
  assertMusicOpeningRuntimeIsolation();
  return guardedSportsSharedCardPreviewClient(()=>undefined,()=>withAuditDatabaseContext(withMusicRetirement(withMusicOpeningRuntimeSchema(withExplicitRelationJoins(new PrismaClient({
-  datasources:{db:{url}},log:['error'],
+  ...prismaConnection(url),log:['error'],
  }))),Prisma.dmmf.datamodel.models),true));
 }
 
@@ -22,5 +23,5 @@ export function createCourseAddOnsClient(url:string){
  assertStoreMemberWorkorderReviewOnly();
  assertMusicOpeningRuntimeIsolation();
  const {PrismaClient:CourseClient,Prisma:CoursePrisma}=loadCoursePrismaRuntime();
- return guardedSportsSharedCardPreviewClient(()=>undefined,()=>withAuditDatabaseContext(withMusicRetirement(withMusicOpeningRuntimeSchema(withExplicitRelationJoins(new CourseClient({datasources:{db:{url}},log:['error']}))),CoursePrisma.dmmf.datamodel.models)));
+ return guardedSportsSharedCardPreviewClient(()=>undefined,()=>withAuditDatabaseContext(withMusicRetirement(withMusicOpeningRuntimeSchema(withExplicitRelationJoins(new CourseClient({...prismaConnection(url),log:['error']}))),CoursePrisma.dmmf.datamodel.models)));
 }

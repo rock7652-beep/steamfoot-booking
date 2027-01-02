@@ -187,7 +187,7 @@ export function StoreNoticeBell({storeId,namespace,initialEnabled=false,initialS
    <span className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center" aria-hidden="true"><DigitalManagerIcon/>
    {count>0&&<span className="absolute -right-1 -top-1 rounded-full bg-amber-600 px-1.5 text-sm text-white">{count>99?"99+":count}</span>}</span>
   </button>
-  {open&&createPortal(<RightSheet open compact fixedHeight width={560} labelledById={heading} onClose={()=>setOpen(false)}>
+  {open&&createPortal(<RightSheet useDashboardHost={false} open compact fixedHeight width={560} labelledById={heading} onClose={()=>setOpen(false)}>
    <div className="flex h-full min-h-0 flex-col">
     <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-earth-200 px-3"><h2 id={heading} className="min-w-0 flex-1 text-base font-semibold text-primary-900">{NOTICE_TITLE}</h2><label className="flex min-h-11 items-center gap-2 text-sm">提示音<NotificationSwitch aria-label="此裝置提示音" checked={sound} onChange={e=>{const s=e.target.checked;setSound(s);soundRef.current=s;try{localStorage.setItem(soundKey,s?"on":"off");}catch{}if(s)armAudio();}}/></label><button className="min-h-11 min-w-11 text-xl" aria-label="關閉通知" onClick={()=>setOpen(false)}>×</button></div>
     <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-earth-200 px-3"><div role="tablist" aria-label="訊息時間" className="flex">

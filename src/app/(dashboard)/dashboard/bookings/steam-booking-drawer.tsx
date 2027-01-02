@@ -36,7 +36,7 @@ export function SteamBookingDrawer({date,makeup=false,triggerLabel,onCreated,tri
   }
   return <>
     <button type="button" className={triggerClassName??`${button} ${makeup?"border-earth-300 bg-white text-earth-700 hover:bg-earth-50":"border-primary-600 bg-primary-600 text-white hover:bg-primary-700"}`} onPointerEnter={()=>formReader.prefetch(date)} onFocus={()=>formReader.prefetch(date)} onTouchStart={()=>formReader.prefetch(date)} onClick={()=>void show()}>{triggerLabel}</button>
-    {open&&createPortal(<RightSheet className="!z-[90]" compact open={open} onClose={close} width={860} labelledById={titleId}>
+    {open&&createPortal(<RightSheet useDashboardHost={false} className="!z-[90]" compact open={open} onClose={close} width={860} labelledById={titleId}>
       <div className="flex h-full min-h-0 flex-col">
         <header className="flex shrink-0 items-center justify-between border-b border-earth-100 px-5 py-4"><h2 id={titleId} className="font-semibold text-primary-900">{makeup?"新增補課":"新增預約"}</h2><button type="button" aria-label="關閉新增預約" className="min-h-11 min-w-11 text-earth-500" onClick={close}>✕</button></header>
         <div className="min-h-0 flex-1 overflow-y-auto p-5" onChangeCapture={()=>{dirty.current=true;}}>

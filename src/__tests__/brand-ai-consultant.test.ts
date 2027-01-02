@@ -121,7 +121,9 @@ it("enforces the subscription term when only the multi-store source is cited (Co
   expect(result.diagnostics?.failures[0].code).toBe("MISSING_SUBSCRIPTION_TERM");
 });
 
-it("does not demand the monthly term when monthly is only mentioned beside an annual price (observed CS-19)", async () => {
+it("does not demand the monthly term when monthly is only mentioned beside an annual price (observed CS-19)", async ({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-15T04:00:00Z") });
+  onTestFinished(() => { vi.useRealTimers(); });
   const fake = transport("如果你問的是基本版年繳「加贈 2 個月」優惠，期限到 2026/12/31（台灣時間），並自正式啟用日起算。年繳 NT$17,760 一次繳清，可使用 14 個月。月繳方案沒有這項年繳贈送優惠。詳情：https://www.steamfoot.com/pricing", ["plan-BASIC"]);
   const result = await selectBrandAiAnswer("現在優惠有截止日期嗎？", env, fake, async () => true);
   expect(result.diagnostics?.failures).toEqual([]);

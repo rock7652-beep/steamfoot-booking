@@ -1,4 +1,5 @@
 "use client";
+import { RightSheetLayer } from "@/components/admin/right-sheet-host";
 import {courseHasSeatLimit} from "@/lib/course-capacity";
 import {useCustomerPlanPreload} from "@/components/admin/use-customer-plan-preload";
 import {useIdleReadPreload} from "@/components/admin/use-calendar-month-preload";
@@ -1578,7 +1579,7 @@ export function CourseRoster({
           </section>
 
         </div>
-      ) : <CourseRosterList showPlanDetails={sportsNative&&!source} separateIdentity={compactSingle} disabled={sourceReadFailed} labels={source?{identity:"顧客／電話",owner:source.labels.owner??"技師／位置",cost:"本次使用",balance:"可用次數",balanceDescription:"方案剩餘次數扣除所有已預約保留次數",scroll:"預約名單捲動區"}:sportsNative?{cost:"本次",balance:"方案／剩餘",balanceDescription:"目前方案未扣用的餘額；可用額度另扣除已預約保留，點名時重新核對。"}:{balanceDescription:postClassBalanceDescription}} empty={rosterFiltered ? "目前條件沒有符合的學員" : "尚未加入學員"} footer={!sportsNative&&activeRows.length>0?<p className="px-3 py-1 text-sm text-earth-500">○ 待點名　✓ 出席　課後剩餘＝本方案本堂扣點後餘額</p>:undefined} rows={searchedRows.map((booking):CourseRosterDisplayRow=>{
+      ) : <CourseRosterList showPlanDetails={sportsNative&&!source} separateIdentity={compactSingle} disabled={sourceReadFailed} labels={source?{identity:"顧客／電話",owner:source.labels.owner??"技師／位置",cost:"本次使用",balance:"可用次數",balanceDescription:"方案剩餘次數扣除所有已預約保留次數",scroll:"預約名單捲動區"}:sportsNative?{cost:"本次",balance:"方案／剩餘",balanceDescription:"目前方案未扣用的餘額；可用額度另扣除已預約保留，點名時重新核對。"}:{balanceDescription:postClassBalanceDescription}} empty={rosterFiltered ? "目前條件沒有符合的學員" : "尚未加入學員"} footer={!sportsNative&&activeRows.length>0?<p className="px-3 py-1 text-sm text-earth-500">○ 待點名　✓ 出席　課後剩餘＝本方案本堂扣點後餘額；標示「目前」者尚未扣本堂</p>:undefined} rows={searchedRows.map((booking):CourseRosterDisplayRow=>{
         const leave=["STUDENT_LEAVE","GROUP_LEAVE_FORFEITED"].includes(booking.absenceKind??"");
         const deducted=(booking.absenceKind==="GROUP_LEAVE_FORFEITED"||booking.leaveDeductsWithMakeup)||booking.status==="NO_SHOW";
         const label=booking.absenceKind==="TEACHER_ABSENT"?"本堂免扣":booking.status==="ATTENDED"?"已出席":leave?((booking.absenceKind==="GROUP_LEAVE_FORFEITED"||booking.leaveDeductsWithMakeup)?"缺席・扣堂":"缺席・不扣堂"):booking.status==="NO_SHOW"?(booking.bookingKind==="TRIAL"?"缺席":"缺席・扣堂"):booking.status==="CANCELLED"?"已取消":"待點名";
@@ -1587,7 +1588,7 @@ export function CourseRoster({
         return {id:booking.id,name:booking.customerName,phone:booking.customerPhone,owner:booking.assignedCoachName||"",status:label,mark:booking.status==="ATTENDED"?'attended':deducted?'deducted':leave?'leave':booking.status==="CANCELLED"?'cancelled':'pending',statusTitle:booking.status==="RESERVED"?"標記出席":"更正點名",statusDisabled:!canEdit||rowPending(booking.id)||teacherAbsent||(booking.status==="CANCELLED"&&!leave),onStatus:event=>booking.status==="RESERVED"?run(()=>updateCourseBookingStatus({returnRoster:!source,bookingId:booking.id,status:"ATTENDED"}),`已將 ${booking.customerName} 標記出席`,{bookingId:booking.id,status:"ATTENDED"}):toggleRosterMenu(event.currentTarget,booking.id,sportsNative?"status":"more"),onPreload:()=>source?.onPreload?.(booking),onOpen:()=>source?.onOpen?source.onOpen(booking):setInfoBookingId(booking.id),
           ...(batchMode&&(source?!!source.batchAction:canEdit)&&booking.status!=="CANCELLED"?{selected:selected.includes(booking.id),selectionDisabled:bulkPending||!selectableRows.some(row=>row.id===booking.id),onSelect:(checked:boolean)=>setSelected(old=>checked?[...old,booking.id]:old.filter(id=>id!==booking.id))}:{}),
           context:<CourseBookingContextIndicator name={booking.customerName} shared={sharedCardState!=="HIDDEN"&&booking.sharedCard} proxy={!!booking.operatorCustomerId&&booking.operatorCustomerId!==booking.customerId&&!booking.companionIndex} onOpen={()=>setInfoBookingId(booking.id)}/>,badge:trialBadge(booking),feedback:rowFeedback(booking.id),cost:<span title={booking.bookingKind==="UNPAID"&&rosterLessonCost(booking)==="—"?"點名時依實際使用方案計算":undefined}>{rosterLessonCost(booking)}</span>,
-          balance:sportsNative&&!source?<RosterPlanSummary booking={booking} onPreload={()=>{if(booking.customerId)rosterCustomerReader.prefetch(JSON.stringify([booking.customerId,booking.cardId]));}} onOpen={()=>{if(booking.customerId)setStudentPanel({id:booking.customerId,name:booking.customerName,phone:booking.customerPhone,...(booking.cardId?{cardId:booking.cardId}:{})});}}/>:(sportsNative||!!booking.sportsBalance)&&booking.bookingKind!=="TRIAL"&&booking.bookingKind!=="TEACHER_MAKEUP"?<ItemBalanceSummary balance={booking.sportsBalance}/>:after==null?"":after<0?"不足":after,
+          balance:sportsNative&&!source?<RosterPlanSummary booking={booking} onPreload={()=>{if(booking.customerId)rosterCustomerReader.prefetch(JSON.stringify([booking.customerId,booking.cardId]));}} onOpen={()=>{if(booking.customerId)setStudentPanel({id:booking.customerId,name:booking.customerName,phone:booking.customerPhone,...(booking.cardId?{cardId:booking.cardId}:{})});}}/>:(sportsNative||!!booking.sportsBalance)&&booking.bookingKind!=="TRIAL"&&booking.bookingKind!=="TEACHER_MAKEUP"?<ItemBalanceSummary current={!source&&!sportsNative&&booking.status==="RESERVED"} balance={booking.sportsBalance}/>:after==null?"":after<0?"不足":after,
           balanceWarning:sportsNative?!(booking.sportsBalance?.byUnit??(booking.sportsBalance?[booking.sportsBalance]:[])).some(balance=>balance.available>=balance.cost):after!=null&&after<=0,
           reminders:<SportsRosterReminders quietEmpty={!source&&sportsNative} customerId={booking.customerId??undefined} name={booking.customerName} serviceNote={booking.serviceNote} notes={booking.notes} canEdit={canEdit} canEditNote={canEdit&&booking.status!=="CANCELLED"} onOpen={()=>setInfoBookingId(booking.id)} inlineNote={inlineBookingNote(booking.id)}/>,...((source?source.actions(booking).length>0:canEdit)?{onMore:(event)=>toggleRosterMenu(event.currentTarget,booking.id),moreOpen:openActionMenu?.bookingId===booking.id}:{}),...(source?.row?.(booking)??{}),...(source?{statusDisabled:!canEdit||rowPending(booking.id)||source.row?.(booking).statusDisabled||(!source.statusMenu&&booking.status!=="RESERVED"),...(source.statusMenu?{onStatus:(event)=>source.statusActions&&booking.status==="RESERVED"?source.row?.(booking).onStatus?.(event):toggleRosterMenu(event.currentTarget,booking.id,"status")}:{})}: {})};
       })}/>}
@@ -1638,11 +1639,11 @@ export function CourseRoster({
         const booking = roster.find(row => row.id === paymentMenu);
         const payment = booking?.trialPayments.find(item => item.status === "SUCCESS");
         if (!booking || !payment) return null;
-        return <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="roster-payment-title"><div className="w-full max-w-sm rounded-xl bg-white p-4 shadow-xl"><h3 id="roster-payment-title" className="font-semibold">{booking.customerName} 收款</h3><p className="my-3">已收 ${payment.amount}</p><div className="flex flex-wrap gap-2">{booking.status === "RESERVED" && trial?.canCorrect && <button className={button} disabled={pending} onClick={() => {setPaymentMenu(null);setRequestKey(crypto.randomUUID());setCorrectPayment(true);setPaymentBooking(booking.id);}}>更正收款</button>}{trial?.canCorrect && <button className={`${button} text-red-700`} disabled={pending} onClick={() => {const reason=window.prompt("請輸入作廢原因");if(reason?.trim()){setPaymentMenu(null);run(() => voidCourseTrialPayment({paymentId:payment.id,reason:reason.trim()}));}}}>作廢收款</button>}<button className={button} onClick={() => setPaymentMenu(null)}>關閉</button></div></div></div>;
+        return <RightSheetLayer><div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="roster-payment-title"><div className="w-full max-w-sm rounded-xl bg-white p-4 shadow-xl"><h3 id="roster-payment-title" className="font-semibold">{booking.customerName} 收款</h3><p className="my-3">已收 ${payment.amount}</p><div className="flex flex-wrap gap-2">{booking.status === "RESERVED" && trial?.canCorrect && <button className={button} disabled={pending} onClick={() => {setPaymentMenu(null);setRequestKey(crypto.randomUUID());setCorrectPayment(true);setPaymentBooking(booking.id);}}>更正收款</button>}{trial?.canCorrect && <button className={`${button} text-red-700`} disabled={pending} onClick={() => {const reason=window.prompt("請輸入作廢原因");if(reason?.trim()){setPaymentMenu(null);run(() => voidCourseTrialPayment({paymentId:payment.id,reason:reason.trim()}));}}}>作廢收款</button>}<button className={button} onClick={() => setPaymentMenu(null)}>關閉</button></div></div></div></RightSheetLayer>;
       })()}
 
       {noShowBooking && !musicLayout && (
-        <div
+        <RightSheetLayer><div
           className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4"
           role="dialog"
           aria-modal="true"
@@ -1729,20 +1730,20 @@ export function CourseRoster({
               )}
             </div>
           </div>
-        </div>
+        </div></RightSheetLayer>
       )}
 
-      {studentLeave && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label="學員請假">
+      {studentLeave && <RightSheetLayer><div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label="學員請假">
         <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"><h3 className="text-lg font-semibold">記錄 {studentLeave.name} {musicLayout ? "請假" : "缺席・不扣堂"}？</h3><p className="mt-2 text-sm text-earth-600">{studentLeave.deductSeparate ? "本堂扣除一堂普通課，另給一堂補課；補課沿用原方案期限，請從有效方案選擇「補課」。" : musicLayout && classType === "GROUP" ? personnelText("團體課請假會扣一堂且不補課；保留請假日期、累計缺課，老師照原課計費。") : "保留本堂請假日期與紀錄；未扣堂，可在方案期限內另約補課，並計入累計缺課次數。"}</p><div className="mt-5 flex justify-end gap-2"><button className={button} onClick={()=>setStudentLeave(null)}>返回</button><button className={primaryButton} disabled={pending} onClick={()=>{const booking=studentLeave;setStudentLeave(null);run(()=>updateCourseBookingStatus({returnRoster:!source,bookingId:booking.id,status:"STUDENT_LEAVE"}),`已記錄 ${booking.name} 請假`,{bookingId:booking.id,status:"CANCELLED",absenceKind:!booking.deductSeparate && musicLayout && classType==="GROUP"?"GROUP_LEAVE_FORFEITED":"STUDENT_LEAVE"});}}>確認請假</button></div></div>
-      </div>}
-      {teacherDialog && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label={personnelText("老師出勤紀錄")}>
+      </div></RightSheetLayer>}
+      {teacherDialog && <RightSheetLayer><div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label={personnelText("老師出勤紀錄")}>
         <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"><h3 className="text-lg font-semibold">{teacherDialog === "SCHEDULED" ? "恢復授課" : `記錄${personnelText(musicLayout ? personnelText("教師") : personnelText("教練"))}${teacherDialog === "NO_SHOW" ? "曠課" : "請假"}`}</h3><p className="mt-2 text-sm text-earth-600">{teacherDialog === "SCHEDULED" ? `恢復全班 ${count} 位學員為待點名，不自動重扣額度；原始操作紀錄保留。` : `影響全班 ${count} 位學員：返還本堂已扣額度、釋放預留，不計學員缺席；體驗收款保留。`}</p>{teacherDialog !== "SCHEDULED" && <textarea className={`${field} mt-3 min-h-20`} placeholder="原因（選填）" value={teacherReason} maxLength={500} onChange={event=>setTeacherReason(event.target.value)} />}<div className="mt-5 flex justify-end gap-2"><button className={button} onClick={()=>setTeacherDialog(null)}>返回</button><button className={primaryButton} disabled={pending} onClick={()=>{const status=teacherDialog;setTeacherDialog(null);run(()=>markCourseTeacherAttendance({sessionId,status,reason:teacherReason,expectedStatus:session?.teacherAttendance ?? "SCHEDULED"}),musicLayout?personnelText("教師出勤紀錄已更新"):personnelText("教練出勤紀錄已更新"),undefined,status);}}>儲存</button></div></div>
-      </div>}
-      {makeupDialog && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label="安排免費補課">
+      </div></RightSheetLayer>}
+      {makeupDialog && <RightSheetLayer><div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label="安排免費補課">
         <form className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl" onSubmit={event=>{event.preventDefault();setMakeupDialog(false);run(()=>scheduleTeacherMakeup({sourceSessionId:sessionId,date:makeupDate,time:makeupTime,coachId,roomId}),"免費補課已加入課表，不計入原課程期數");}}><h3 className="text-lg font-semibold">{personnelText("老師曠課 · 安排免費補課")}</h3><p className="mt-2 text-sm text-earth-600">{personnelText("為本堂學員排一堂免費課；原課期數不會增加。預設沿用原老師與教室。")}</p><label className="mt-4 block text-sm">補課日期<input className={`${field} mt-1`} type="date" required value={makeupDate} onChange={event=>setMakeupDate(event.target.value)} /></label><label className="mt-3 block text-sm">開始時間<input className={`${field} mt-1`} type="time" required step="1800" value={makeupTime} onChange={event=>setMakeupTime(event.target.value)} /></label><div className="mt-5 flex justify-end gap-2"><button type="button" className={button} onClick={()=>setMakeupDialog(false)}>取消</button><button type="submit" className={primaryButton} disabled={pending || !makeupDate || !coachId || !roomId}>加入課表</button></div></form>
-      </div>}
+      </div></RightSheetLayer>}
       {cancelBooking && (
-        <div
+        <RightSheetLayer><div
           className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-4"
           role="dialog"
           aria-modal="true"
@@ -1787,7 +1788,7 @@ export function CourseRoster({
               </button>
             </div>
           </div>
-        </div>
+        </div></RightSheetLayer>
       )}
 
       {editingNote && <ModalPanel open onClose={() => {if(!noteCloseBlocked)setEditingNote(null);}} labelledById={noteEditorTitleId} width={512}>
@@ -1982,7 +1983,7 @@ export function CourseRoster({
           </> : null}
         </div>
       </>, document.body)}
-      {canEdit && futureStopTarget && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-labelledby="course-future-stop-title">
+      {canEdit && futureStopTarget && <RightSheetLayer><div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-labelledby="course-future-stop-title">
         <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
           <h3 id="course-future-stop-title" className="text-lg font-semibold">{futureStopTarget.bookingId ? `${futureStopTarget.name} 停課？` : "整班停課？"}</h3>
           <label className="mt-3 block text-sm">生效日期<input type="date" aria-label="停課生效日期" className={`${field} mt-1`} value={futureEffectiveDate} onChange={event => {void openFutureStop(futureStopTarget.bookingId, futureStopTarget.name, event.target.value);}} /></label><p className="mt-1 text-xs text-earth-500">留空則停止本堂之後的已排課。</p>
@@ -2009,8 +2010,8 @@ export function CourseRoster({
             }}>確認停課</button>}
           </div>
         </div>
-      </div>}
-      {canEdit && confirmCancel && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-labelledby="course-stop-title">
+      </div></RightSheetLayer>}
+      {canEdit && confirmCancel && <RightSheetLayer><div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-labelledby="course-stop-title">
         <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
           <h3 id="course-stop-title" className="text-lg font-semibold">取消本堂課？</h3><p className="mt-2 text-sm text-red-700">影響全班 {activeRows.length} 人，與目前篩選條件無關。</p>
           <p className="mt-2 text-sm text-earth-600">將取消這一堂課，影響 {count} 位學員；未完成預約會釋放額度，紀錄保留。後續堂數不受影響。</p>
@@ -2019,7 +2020,7 @@ export function CourseRoster({
             <button type="button" className={`${button} border-red-300 text-red-700`} disabled={pending} onClick={() => { setConfirmCancel(false); run(() => cancelCourseSession({ sessionId, expectedBookings: roster.filter(booking => booking.status !== "CANCELLED").length }), "已取消本堂課", undefined, undefined, true); }}>確認取消本堂課</button>
           </div>
         </div>
-      </div>}
+      </div></RightSheetLayer>}
 
     </section>
   );

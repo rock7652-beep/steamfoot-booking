@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
-/** Mocked actions verify immediate feedback and scope isolation, not network speed. */
+/** Mocked requests verify immediate feedback and scope isolation, not network speed. */
 import { act, createElement, useEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ action: vi.fn(), error: vi.fn(), refresh: vi.fn(), rethrow: vi.fn() }));
+const m = vi.hoisted(() => ({ action: vi.fn(), error: vi.fn(), refresh: vi.fn(), open: vi.fn() }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/s/store-a/admin/dashboard/customers",
-  useRouter: () => ({ refresh: m.refresh }), unstable_rethrow: m.rethrow,
+  useRouter: () => ({ refresh: m.refresh }),
 }));
-vi.mock("@/server/actions/store-view-mode", () => ({ switchViewedStore: m.action }));
+vi.mock("@/lib/store-view-switch-client", () => ({ requestStoreView: m.action, openStoreView: m.open }));
 vi.mock("sonner", () => ({ toast: { error: m.error } }));
 import { OperationScope } from "@/components/operations/operation-scope";
 import { StoreViewModeSwitcher } from "@/components/store-view-mode-switcher";
@@ -62,6 +62,7 @@ async function choose(text: string) {
   await act(async () => target.click());
   return target;
 }
+const opened = { success: true, data: { destination: "/s/store-b/admin/dashboard/customers" } };
 const content = () => host.querySelector<HTMLElement>("[data-store-view-content]")!;
 function deferred() {
   let resolve!: (result: unknown) => void, reject!: (error: Error) => void;
@@ -85,8 +86,9 @@ it("shows target feedback before the action resolves and hides/inerts all old-st
   expect(host.querySelector('[role="status"]')?.textContent).toContain("正在切換至「分店 B」");
   expect(content().hidden).toBe(true); expect(content().hasAttribute("inert")).toBe(true);
   expect(content().getAttribute("aria-hidden")).toBe("true");
-  // Even an empty success response cannot unlock or relabel the old page.
-  await act(async () => pending.resolve(undefined));
+  // A confirmed switch opens the new document but cannot unlock or relabel the old page.
+  await act(async () => pending.resolve(opened));
+  expect(m.open).toHaveBeenCalledExactlyOnceWith("/s/store-b/admin/dashboard/customers");
   expect(content().hidden).toBe(true); expect(host.querySelector("[data-private-store]")?.getAttribute("data-private-store")).toBe("store-a");
   await render("store-b");
   expect(host.querySelector("dialog")).toBeNull(); expect(content().hidden).toBe(false);
@@ -115,12 +117,43 @@ it("keeps old data and actions blocked when a network error leaves the cookie ou
   const pending = deferred(); m.action.mockReturnValue(pending.promise);
   await render(); await choose("分店 B");
   const failure = new Error("offline"); await act(async () => pending.reject(failure));
-  expect(m.rethrow).toHaveBeenCalledWith(failure);
+  expect(m.open).not.toHaveBeenCalled();
   expect(content().hidden).toBe(true); expect(content().hasAttribute("inert")).toBe(true);
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("尚未確認切換結果");
   expect(button("重新載入確認")).toBeDefined(); expect(m.error).not.toHaveBeenCalled();
   const cancel = new Event("cancel", { bubbles: true, cancelable: true });
   await act(async () => host.querySelector("dialog")!.dispatchEvent(cancel)); expect(cancel.defaultPrevented).toBe(true);
+});
+
+it("offers a way out after 15 seconds, keeps the old scope locked and still applies a late success", async () => {
+  vi.useFakeTimers();
+  const pending = deferred(); m.action.mockReturnValue(pending.promise);
+  await render(); await choose("分店 B");
+  await act(async () => vi.advanceTimersByTimeAsync(14_999));
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("尚未確認切換結果");
+  expect(content().hidden).toBe(true); expect(m.action).toHaveBeenCalledTimes(1);
+  await act(async () => pending.resolve(opened));
+  expect(m.open).toHaveBeenCalledTimes(1); expect(content().hidden).toBe(true);
+  // The new page itself can be slow: the button opens the confirmed store, not the old address.
+  await act(async () => button("重新載入確認").click());
+  expect(m.open).toHaveBeenCalledTimes(2); expect(m.open).toHaveBeenLastCalledWith("/s/store-b/admin/dashboard/customers");
+});
+
+it("offers the confirmed store when its page does not load in time", async () => {
+  vi.useFakeTimers();
+  m.action.mockResolvedValue(opened); await render(); await choose("分店 B");
+  expect(m.open).toHaveBeenCalledTimes(1); expect(host.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  await act(async () => button("重新載入確認").click()); expect(m.open).toHaveBeenCalledTimes(2);
+});
+
+it("does not show the timeout after a rejected switch restored the old scope", async () => {
+  vi.useFakeTimers();
+  m.action.mockResolvedValue({ success: false, error: "拒絕" }); await render(); await choose("分店 B");
+  await act(async () => vi.advanceTimersByTimeAsync(20_000));
+  expect(host.querySelector("dialog")).toBeNull(); expect(content().hidden).toBe(false);
 });
 
 it("does not let a late old-scope failure affect B or a newer B to A switch", async () => {
@@ -130,7 +163,8 @@ it("does not let a late old-scope failure affect B or a newer B to A switch", as
   await act(async () => first.resolve({ success: false, error: "late A response" }));
   expect(m.error).not.toHaveBeenCalled(); expect(content().hidden).toBe(true);
   expect(host.querySelector('[role="status"]')?.textContent).toContain("我的店");
-  await render("store-a"); await act(async () => second.resolve(undefined));
+  await render("store-a"); await act(async () => second.resolve(opened));
+  expect(m.open).not.toHaveBeenCalled();
   expect(content().hidden).toBe(false); expect(host.querySelector("dialog")).toBeNull();
   expect(host.querySelector<HTMLButtonElement>("[data-write]")!.disabled).toBe(false);
 });

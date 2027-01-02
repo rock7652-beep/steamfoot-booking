@@ -340,7 +340,9 @@ describe("roster collection shortcut",()=>{
   expect(renderToStaticMarkup(React.createElement(DayDetailPanel,{...props,readOnly:true}))).not.toContain('aria-label="收款 陳沛妍');
   const container=document.createElement("div");container.innerHTML=renderToStaticMarkup(React.createElement(DayDetailPanel,{...props,actingIds:new Set(["booking-1"])}));expect(container.querySelector<HTMLButtonElement>('button[aria-label="收款 陳沛妍 的預約"]')?.disabled).toBe(true);
  });
- it("keeps long plan names and cross-year expiry on separate wrapping lines",()=>{
+ it("keeps long plan names and cross-year expiry on separate wrapping lines",({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-15T04:00:00Z") });
+  onTestFinished(() => { vi.useRealTimers(); });
   const row=booking({customerPlanWallet:{status:"ACTIVE",remainingSessions:8,expiryDate:new Date("2027-01-09T00:00:00Z"),plan:{name:"$299會員限定(1000點)"}}});
   const container=document.createElement("div");container.innerHTML=renderToStaticMarkup(React.createElement(DayDetailPanel,{date:"2026-10-23",slots:[],bookings:[row]}));
   const name=container.querySelector('[title="$299會員限定(1000點)"]')!;expect(name.parentElement?.className).toContain("flex-col");

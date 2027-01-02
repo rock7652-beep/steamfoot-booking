@@ -6,6 +6,17 @@ const read = (path: string) =>
   readFileSync(resolve(process.cwd(), path), "utf8");
 
 describe("settings store-scope source contracts", () => {
+  it("reuses the authorized active-store module in the dashboard shell", () => {
+    const layout = read("src/components/dashboard-layout.tsx");
+    expect(layout.match(/getStoreIndustryModule\(/g)).toHaveLength(1);
+    expect(layout).toContain('const industryModule = !hqPlatform && activeStoreId ? await settingsStep("module_check", () => getStoreIndustryModule(activeStoreId!)) : "steamfoot";');
+    expect(layout).toContain("const effectiveStoreId = hqPlatform ? undefined : activeStoreId ?? undefined;");
+    expect(layout).toContain("if (store) industryModuleId = industryModule;");
+    expect(layout).toContain("industryModuleId={industryModuleId}");
+    expect(layout).toContain("getActiveStoreForRead(user!)");
+    expect(layout).toContain("resolveStoreViewContext(user!,");
+  });
+
   it("uses the write resolver for every business-hours mutation", () => {
     const source = read("src/server/actions/business-hours.ts");
     expect(source).not.toContain("const storeId = user.storeId!");

@@ -365,16 +365,16 @@ export function TransactionDrawer({
 
   return (
     <RightSheet presentation="centered" open={open} onClose={handleClose} width={720}>
-      <div className="flex h-full flex-col">
+      <div className="flex h-full min-h-0 flex-col">
         {/* Header */}
-        <div className="border-b border-earth-200 px-4 py-3 sm:px-5 sm:py-4">
+        <div className="shrink-0 border-b border-earth-200 px-4 py-3 sm:px-5 sm:py-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-earth-900">交易詳情</h2>
             <button
               type="button"
               onClick={handleClose}
               disabled={isPending}
-              className="text-earth-400 hover:text-earth-600"
+              className="min-h-11 min-w-11 text-earth-400 hover:text-earth-600"
               aria-label="關閉"
             >
               ✕
@@ -399,7 +399,7 @@ export function TransactionDrawer({
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto px-4 py-3 sm:px-5 sm:py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 sm:py-4">
           {loading && <div role="status" className="text-sm text-earth-500">載入中…</div>}
 
           {error && (

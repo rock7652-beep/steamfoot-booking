@@ -1,3 +1,7 @@
+// Review-only: connected build providers must stop before accessing any database.
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].includes("fix/dashboard-module-read-20261231")) {
+  throw Error("Dashboard module read review cannot deploy or access hosted databases");
+}
 // LINE identity-source review: only the exact integration branch may build, as an isolated
 // Vercel Preview (checked by assertReviewedReleaseEnvironment, migrations skipped). Its schema
 // was applied to steamfoot-preview separately (2026-12-04, user authorized). Other refs stop.

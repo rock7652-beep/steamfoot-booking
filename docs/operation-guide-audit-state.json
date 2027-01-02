@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
   "repository": "rock7652-beep/steamfoot-booking",
-  "auditDateTaipei": "2027-01-01",
+  "auditDateTaipei": "2027-01-02",
   "baselineCommit": "e69323f41762d2caad6a92f998b591ca5bf61fa1",
-  "lastInventoriedMainCommit": "f162bf5e0573ba39c2950129e1c2c1e9fcd76535",
-  "previousSuccessfulAuditCommit": "ab55c9db3de42b66e4693794f9ee4a39a81dabd7",
+  "lastInventoriedMainCommit": "d0f184574d4021fa5cc5cc51f01c414c69c550f8",
+  "previousSuccessfulAuditCommit": "f162bf5e0573ba39c2950129e1c2c1e9fcd76535",
   "mode": "incremental-main-diff",
   "branch": "docs/operation-guide-audit-20261012",
   "newGuideIds": [],
   "updatedGuideIds": [
-    "S02",
-    "F01",
-    "C106",
-    "OPS-HQ01"
+    "I05",
+    "C123",
+    "C103",
+    "C179"
   ],
   "cumulativeDraftNewGuideIds": [
     "OPS-HQ01"
@@ -32,7 +32,11 @@
     "C106",
     "C173",
     "S02",
-    "F01"
+    "F01",
+    "I05",
+    "C123",
+    "C103",
+    "C179"
   ],
   "interactionPendingGuideIds": [
     "I20",
@@ -740,12 +744,17 @@
     1807,
     1808,
     1809,
-    1810
+    1810,
+    1815,
+    1818,
+    1821,
+    1820,
+    1822
   ],
   "interactionStatus": "latest-revisions-await-authenticated-acceptance",
   "allArticlesInteractionVerified": false,
   "allSystemCoverageComplete": false,
-  "continuation": "1/1 新增 0、更新 4；#1783 去重共 16 題待登入。全目錄 168 題差異追蹤包含本批，保留歷史驗收證據。",
+  "continuation": "1/2 新增 0、更新 4；#1783 去重共 20 題待登入。全目錄 168 題差異追蹤包含本批，保留歷史驗收證據。",
   "supplementalCourseReview": {
     "baseCommit": "f7ac8433f062c83dd2d756aeecd2e513a33c239e",
     "newGuideIds": [
@@ -779,7 +788,7 @@
   "frontendArticleCount": 0,
   "backendInteractionPendingCount": 168,
   "totalInteractionPendingCount": 168,
-  "reviewedMainCommitCount": 4,
+  "reviewedMainCommitCount": 5,
   "reviewedStandaloneCommits": [
     "df832d7e",
     "f63af716",
@@ -935,7 +944,7 @@
     "verification": "source-reviewed; authenticated isolated acceptance scenarios recorded separately; broad pending article IDs retained"
   },
   "authenticatedAcceptance": {
-    "sourceCommit": "f162bf5e0573ba39c2950129e1c2c1e9fcd76535",
+    "sourceCommit": "d0f184574d4021fa5cc5cc51f01c414c69c550f8",
     "status": "pending-preview-login-check",
     "guideIdsCleared": [],
     "report": "docs/operation-guide-content-review.md",
@@ -946,7 +955,7 @@
       "同版隔離店長與總部 ADMIN 登入狀態待確認"
     ],
     "nonBlockingFollowups": [
-      "桌機、手機與 iPad 核對 16 題，僅在隔離環境驗收，不確認結案或發送訊息。"
+      "桌機、手機與 iPad 核對 20 題，僅在隔離環境驗收，不確認結案或發送訊息。"
     ],
     "rolesVerified": [],
     "mergeReadiness": "草稿，未合併"
@@ -1261,8 +1270,9 @@
     }
   ],
   "currentAuditReuse": {
-    "sourceDraftCommit": "044f7c0cd70cf273ca48073417f1bcae379da6d6",
+    "sourceDraftCommit": "477509dab1e18c8a992ec2a205496c173a1aa553",
     "guideIds": [
+      "OPS-HQ01",
       "C07",
       "F04",
       "LN01",
@@ -1274,7 +1284,10 @@
       "AI-STORE01",
       "MSG01",
       "IMG01",
-      "C173"
+      "C106",
+      "C173",
+      "S02",
+      "F01"
     ],
     "note": "本次未再修訂的題目保留原待驗狀態。"
   },
@@ -1297,25 +1310,26 @@
     "scope": "Store backend period consumption list, manager filters and authorized CSV export"
   },
   "currentMainAudit": {
-    "dateTaipei": "2027-01-01",
-    "from": "ab55c9db3de42b66e4693794f9ee4a39a81dabd7",
-    "to": "f162bf5e0573ba39c2950129e1c2c1e9fcd76535",
-    "commits": 4,
-    "files": 55,
+    "dateTaipei": "2027-01-02",
+    "from": "f162bf5e0573ba39c2950129e1c2c1e9fcd76535",
+    "to": "d0f184574d4021fa5cc5cc51f01c414c69c550f8",
+    "commits": 5,
+    "files": 76,
     "pullRequests": [
-      1807,
-      1808,
-      1809,
-      1810
+      1815,
+      1818,
+      1821,
+      1820,
+      1822
     ],
     "newGuideIds": [],
     "updatedGuideIds": [
-      "S02",
-      "F01",
-      "C106",
-      "OPS-HQ01"
+      "I05",
+      "C123",
+      "C103",
+      "C179"
     ],
-    "note": "12/31 #1806 基準見 PR #1783"
+    "note": "I05、I06 沿用 main 已更新的切店來源；I06 無另修訂。"
   },
   "steamfootStoreNoticeGuideReview": {
     "guideId": "A17",
@@ -1606,7 +1620,12 @@
     1807,
     1808,
     1809,
-    1810
+    1810,
+    1815,
+    1818,
+    1821,
+    1820,
+    1822
   ],
   "currentValidation": {
     "status": "source-reviewed-authenticated-acceptance-pending",
